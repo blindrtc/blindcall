@@ -8,12 +8,19 @@ everyone has left.
 ## Status
 
 Being written, like blindrtc itself. Nothing has been audited. Do not rely on
-this for anything people's safety depends on.
+this for anything people's safety depends on. It is tested in Chromium; Safari
+and phones have not been tried yet.
 
-## On your own server
+## What it does
 
-Needs Docker, and a reverse proxy that does HTTPS: Caddy, Traefik, nginx, a
-Cloudflare Tunnel, whichever you have.
+- **Two kinds of room:** direct between up to 4 people, or through the server
+  for up to 100.
+- **A door:** a link only lets people knock. Whoever runs the room lets them in,
+  and can remove them or let others run it too.
+- **A safety code:** if everyone reads the same one, nobody sits in between.
+- **No accounts,** and nothing to install for whoever joins.
+
+## Run it on your own server
 
 ```
 git clone https://github.com/blindrtc/blindcall
@@ -22,10 +29,11 @@ cp .env.example .env     # and fill it in
 docker compose up -d
 ```
 
-Then point the proxy at `http://127.0.0.1:8000`, and open UDP 8081 for sound and
-picture. [`docs/self-hosting.md`](docs/self-hosting.md) has every step and how to
-check it, for you or for an AI agent that does it for you. It also has one
-command that gives you HTTPS if you have no proxy.
+This opens the page on that machine only, at `http://127.0.0.1:8000`. For others
+to join it needs HTTPS and one open UDP port.
+[`docs/self-hosting.md`](docs/self-hosting.md) has the rest: Caddy, nginx, Traefik
+or Cloudflare, how to check that it works, and what to do when it does not. You
+can hand it to an AI agent as it is.
 
 ## How it fits together
 

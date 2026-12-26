@@ -1,85 +1,134 @@
 # BlindCall on your own server
 
-Everything it takes, for a person or for an AI agent doing it for one.
+For a person, or for an AI agent doing it for one.
 
-## What runs
+1. [How it works](#how-it-works)
+2. [Before you start](#before-you-start)
+3. [Install](#install)
+4. [HTTPS](#https): [no proxy yet](#no-proxy-yet), [Caddy](#caddy),
+   [nginx](#nginx), [Traefik](#traefik), [Cloudflare](#cloudflare)
+5. [Check that it works](#check-that-it-works)
+6. [Update and remove](#update-and-remove)
+7. [When something does not work](#when-something-does-not-work)
+8. [Docker Swarm](#docker-swarm)
+9. [Privacy and security](#privacy-and-security)
 
-| Part | What it does | Where it listens |
+## How it works
+
+```
+browser ── HTTPS, TCP 443 ──> your reverse proxy ──> blindcall ──> blindrtc-server
+browser ── sound and picture, UDP 8081 ─────────────────────────> blindrtc-server
+```
+
+- **`blindcall`** serves the page, and passes `/server` on to `blindrtc-server`.
+  Your proxy needs only this one address.
+- **`blindrtc-server`** hands on encrypted messages, sound and picture. It cannot
+  read them.
+- **Your reverse proxy** does HTTPS. Browsers give a camera only to a page served
+  over HTTPS, so there is no way around it.
+
+There is no database and nothing to back up.
+
+## Before you start
+
+You need a Linux machine with Docker and its Compose plugin, and two names:
+
+| Name | Leads to | For |
 |---|---|---|
-| `blindcall` | Serves the page, and passes `/server` on to `blindrtc-server` | `127.0.0.1:8000`, plain HTTP |
-| `blindrtc-server` | Hands on encrypted messages, sound and picture | UDP 8081, open to the internet |
-| Your reverse proxy | HTTPS for the page | TCP 443 |
+| `call.example.org` | Your reverse proxy | The page |
+| `media.example.org` | **Straight** to the machine | Sound and picture |
 
-Nothing is stored: there is no database and no volume to back up.
+If nothing such as Cloudflare stands in front of the machine, one name does for
+both. An IP address does for the second.
 
-## What you need
+These ports have to be open, in the machine's firewall and in the hosting
+company's if it has one:
 
-- A Linux machine with Docker and its Compose plugin.
-- A name for the page, such as `call.example.org`, that leads to your proxy.
-- A name or IP address that leads **straight** to the machine, for sound and
-  picture, such as `media.example.org`. Behind Cloudflare this has to be a
-  record of its own, DNS only (the grey cloud), as its proxy carries no UDP. If
-  nothing stands in front of the machine, the page's name will do.
-- A reverse proxy that does HTTPS: Caddy, Traefik, nginx, a Cloudflare Tunnel.
-  It is not optional: browsers give a camera only to a page served over HTTPS.
-  If you have none, step 4 has one command that starts one.
+| Port | For |
+|---|---|
+| TCP 80 and 443 | The reverse proxy |
+| UDP 8081 | Sound and picture, which no reverse proxy carries |
 
-## Steps
+## Install
 
-1. Get the files and fill in the settings. `.env.example` says what each is.
+```
+git clone https://github.com/blindrtc/blindcall
+cd blindcall
+cp .env.example .env
+```
 
-   ```
-   git clone https://github.com/blindrtc/blindcall
-   cd blindcall
-   cp .env.example .env
-   ```
+Fill in `.env`:
 
-2. Start it.
+| Setting | What it is |
+|---|---|
+| `MEDIA_HOST` | The name or IP address that leads straight to the machine |
+| `CREATE_PASSWORD` | What opening a room takes, at least 12 characters. `openssl rand -hex 24` makes one. Left empty, anyone who finds the page can open rooms on your machine. Joining a room takes only its link |
 
-   ```
-   docker compose up -d
-   ```
+Start it:
 
-   `docker compose logs blindrtc-server` should show `listening on` and, after
-   `media on udp`, the public IP address of the machine. The name in
-   `MEDIA_HOST` is looked up once, when the server starts.
+```
+docker compose up -d
+```
 
-3. Open UDP 8081 in the machine's firewall and in the hosting company's, if it
-   has one.
+The page is now at `http://127.0.0.1:8000`, on this machine only.
 
-4. Give the page HTTPS, in one of two ways.
+## HTTPS
 
-   **You have no proxy yet.** This starts Caddy, which gets a certificate and
-   renews it by itself. Put in the page's name, and open TCP 80 and 443:
+Take the one that fits. Some need a file `compose.override.yaml` beside
+`compose.yaml`: Compose reads it by itself, and updates leave it alone. Run
+`docker compose up -d` again after writing it.
 
-   ```
-   docker run -d --name caddy --restart unless-stopped \
-     --network blindcall_default -p 80:80 -p 443:443 -v caddy:/data \
-     caddy:2-alpine caddy reverse-proxy --from call.example.org --to blindcall:8000
-   ```
+### No proxy yet
 
-   **You have one.** Point it at `http://127.0.0.1:8000`. If it runs in a
-   container itself, put it on this project's network, `blindcall_default`, and
-   point it at `http://blindcall:8000`. It has to pass WebSockets on. Most do by
-   themselves; nginx has to be told:
+This adds Caddy, which gets a certificate and renews it by itself. In
+`compose.override.yaml`, with your page's name:
 
-   ```
-   location / {
-       proxy_pass http://127.0.0.1:8000;
-       proxy_http_version 1.1;
-       proxy_set_header Upgrade $http_upgrade;
-       proxy_set_header Connection "upgrade";
-   }
-   ```
+```yaml
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from call.example.org --to blindcall:8000
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
 
-5. Try it: open a room of the kind **Through the server**, and join it from a
-   phone on mobile data with both cameras on. This uses every part.
+volumes:
+  caddy:
+```
 
-## Traefik
+### Caddy
 
-Traefik in a container finds the page by labels. Put this into
-`compose.override.yaml`, which Compose reads by itself, with the page's name and
-the names of your own network, entry point and certificate resolver:
+In your `Caddyfile`:
+
+```
+call.example.org {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+### nginx
+
+nginx passes WebSockets on only when told to. `certbot --nginx` can add the
+certificate to this:
+
+```nginx
+server {
+    listen 80;
+    server_name call.example.org;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+```
+
+### Traefik
+
+In `compose.override.yaml`, with your page's name and the names of your own
+network, entry point and certificate resolver:
 
 ```yaml
 services:
@@ -99,53 +148,84 @@ networks:
     external: true
 ```
 
-Only `blindcall` has to share a network with Traefik. It reaches
-`blindrtc-server` over the project's own network, `default`.
+Only `blindcall` shares a network with Traefik. It reaches `blindrtc-server` over
+the project's own.
+
+### Cloudflare
+
+- **A tunnel:** point it at `http://127.0.0.1:8000`. You need no other proxy, and
+  TCP 80 and 443 can stay closed.
+- **Its proxy** (the orange cloud) in front of one of the above: set SSL/TLS to
+  **Full (strict)**.
+
+Either way, `media.example.org` has to be a record of its own that is **DNS only**
+(the grey cloud).
+
+### A proxy in a container
+
+Inside a container, `127.0.0.1` is the container itself. Put the proxy on the
+network `blindcall_default`, and point it at `http://blindcall:8000` instead.
+
+## Check that it works
+
+1. `docker compose ps` shows every service as `Up`.
+2. `docker compose logs blindrtc-server` says `media on udp` and then the public
+   IP address of the machine.
+3. `curl -I https://call.example.org` answers `200`.
+4. Open a room of the kind **Through the server**, and join it from a phone on
+   mobile data, with both cameras on. This uses every part.
+
+## Update and remove
+
+```
+git pull && docker compose up -d     # ends the calls that are going on
+docker compose down                  # stops it and removes its containers
+```
+
+The server looks `MEDIA_HOST` up once, when it starts. If the machine's address
+changes, run `docker compose restart blindrtc-server`.
+
+## When something does not work
+
+| What you see | What to look at |
+|---|---|
+| Camera and microphone cannot be turned on | The page is not served over HTTPS |
+| It stays at "Connecting to the server…" | The proxy does not pass WebSockets on |
+| People are in the room, without sound or picture | UDP 8081 is closed, or `MEDIA_HOST` leads to a proxy instead of the machine |
+| "Direct" rooms fail for some people | Some networks let no two people connect directly. Use "Through the server" |
+| `blindrtc-server` keeps restarting | Its log says which setting it refuses |
 
 ## Docker Swarm
 
 `docker stack deploy` reads `compose.yaml` differently, so change a copy of it:
 
-- **Take out the `ports` of `blindcall`.** A swarm ignores the `127.0.0.1` and
+- **Take out `ports` of `blindcall`.** A swarm ignores the `127.0.0.1` in it, and
   would open the page to the internet without HTTPS. Put `blindcall` on your
-  proxy's network instead. For Traefik, the labels above go under `deploy`.
-- **Publish UDP 8081 with `mode: host`.** Otherwise the swarm hides people's own
-  addresses from the server, which it needs to connect them:
+  proxy's network instead. Traefik's labels go under `deploy`.
+- **Publish UDP 8081 with `mode: host`.** Otherwise the server does not see
+  people's own addresses, which it needs to connect them:
 
   ```yaml
   ports:
     - { target: 8081, published: 8081, protocol: udp, mode: host }
   ```
 
-- **Keep `blindrtc-server` at one replica, on the machine `MEDIA_HOST` leads to**
-  (`deploy.placement.constraints`). Its rooms are in its memory.
-- **Set `MEDIA_HOST` and `CREATE_PASSWORD` in the shell**, as a stack does not read
+- **Run one `blindrtc-server`**, on the machine that `MEDIA_HOST` leads to: set
+  `deploy.placement.constraints`. Its rooms are in its memory.
+- **Set `MEDIA_HOST` and `CREATE_PASSWORD` in the shell.** A stack does not read
   `.env`.
 
-## When something does not work
+## Privacy and security
 
-| What you see | Look at |
-|---|---|
-| The camera and microphone cannot be turned on | The page is not served over HTTPS |
-| It stays at connecting to the server | The proxy does not pass WebSockets on |
-| People are in the room but there is no sound or picture | UDP 8081 is closed, or `MEDIA_HOST` leads to a proxy instead of the machine |
-| "Direct" rooms fail between some networks, "Through the server" works | Expected: some networks let no two people connect directly |
-| `blindrtc-server` keeps restarting | `docker compose logs blindrtc-server` says which setting it refuses |
-
-## Good to know
-
-- **Updating:** `git pull`, then `docker compose up -d`. This ends the calls that
-  are going on.
-- **Who can listen in:** the server cannot. But whoever can change the page can,
-  so that is you, and whoever does HTTPS for you, such as Cloudflare.
-- **What the server sees:** who is connected from which IP address, in which
-  room, and how much they send. It writes none of it down. Your proxy may: its
-  access log is yours to turn off.
-- **What keeps the page safe:** neither container runs as root, and the page's
-  files belong to root. `ports` opens the page to this machine only, as it is
-  plain HTTP there. Leave that `127.0.0.1` in.
-- **`arp_ignore`:** a container takes this over from its machine, where a VPN such
-  as Mullvad can set it to 2. A browser on that same machine then cannot reach
-  the media port, so `compose.yaml` sets it back.
-- **Turning people away:** without `CREATE_PASSWORD` anyone who finds the page
-  can open rooms on your machine.
+- **Who can listen in.** Not the server. But whoever can change the page can: you,
+  and whoever does HTTPS for you, such as Cloudflare.
+- **What the server sees.** Who is connected from which IP address, in which room,
+  and how much they send. It writes none of it down. Your proxy might: its access
+  log is yours to turn off.
+- **What people see of each other.** In a "Direct" room, each other's IP address.
+- **The containers.** Neither runs as root, and `blindcall` cannot change its own
+  page. Leave the `127.0.0.1` in its `ports`: without it, the page is open to the
+  internet without HTTPS.
+- **`arp_ignore` in `compose.yaml`.** Containers take this setting over from the
+  machine. A VPN such as Mullvad can set it to a value with which a browser on
+  that same machine does not reach the media port.
