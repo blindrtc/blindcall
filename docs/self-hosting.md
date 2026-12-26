@@ -226,6 +226,3 @@ changes, run `docker compose restart blindrtc-server`.
 - **The containers.** Neither runs as root, and `blindcall` cannot change its own
   page. Leave the `127.0.0.1` in its `ports`: without it, the page is open to the
   internet without HTTPS.
-- **`arp_ignore` in `compose.yaml`.** Containers take this setting over from the
-  machine. A VPN such as Mullvad can set it to a value with which a browser on
-  that same machine does not reach the media port.
