@@ -2,6 +2,7 @@ import { AudioLines, Code, Settings2, SunMoon, Video, X } from "lucide-react";
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { version } from "../../package.json";
 import { problemOf } from "@/call/capture";
 import type { Session, View } from "@/call/session";
 import { play } from "@/call/sounds";
@@ -332,6 +333,7 @@ function Developer({ session, view }: { session: Session; view: View }) {
   }, [session]);
 
   const facts: [string, string | number][] = [
+    ["Version", version],
     ["Server", view.connected ? "connected" : "out of reach"],
     ["Media", session.mode === "p2p" ? "direct" : "through the server"],
     ["Members", view.members.length],

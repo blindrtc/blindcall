@@ -22,8 +22,16 @@ in the [`blindrtc`](https://github.com/blindrtc/blindrtc) repository.
   `web/sdk` in a clone of `blindrtc`, where it is built
 - A new version of the SDK goes into `web/package.json`; of the server, into
   `compose.yaml`, `README.md` and `web/playwright.config.ts`
-- CI runs the check and the tests on `main` and on pull requests. A tag `v*` starts
-  the release, which publishes the page's image
+- CI runs the check and the tests on `main` and on pull requests, in Playwright's
+  Chromium and in the current Chrome: `npm run test:chrome`, for whoever has it
+
+## Releases
+
+1. Put the new version into `web/package.json` (with `npm install`, for the lock
+   file) and into the `blindcall` image in `compose.yaml`. Only a release changes
+   it, not every commit. Fixes and small additions raise the last number.
+2. Commit `build: release x.y.z` and push. Once CI is green, tag it `vx.y.z` and
+   push the tag, which publishes the page's image.
 
 ## Code
 
