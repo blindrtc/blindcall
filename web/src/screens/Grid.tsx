@@ -54,6 +54,13 @@ export function useMeasured() {
       setSize({ width, height });
     });
     watching.current.observe(element);
+    // The first time at once: a frame later the tiles would be laid out anew, which
+    // cuts off their glide.
+    const { paddingLeft, paddingRight, paddingTop, paddingBottom } = getComputedStyle(element);
+    setSize({
+      width: element.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight),
+      height: element.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom),
+    });
   }, []);
 
   return { box, size };
