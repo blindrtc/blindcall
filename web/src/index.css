@@ -40,6 +40,18 @@
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
+
+    /* How things come in. With @starting-style they just appear in Safari. */
+    --animate-slide-in: slide-in 200ms ease-out;
+    --animate-widen: widen 200ms ease-out;
+    --animate-drop-in: drop-in 200ms ease-out;
+    --animate-grow-in: grow-in 150ms ease-out;
+    --animate-fade-in: fade-in 200ms ease-out;
+    @keyframes slide-in { from { translate: 100%; } }
+    @keyframes widen { from { width: 0; } }
+    @keyframes drop-in { from { translate: 0 -0.5rem; opacity: 0; } }
+    @keyframes grow-in { from { scale: 0.97; opacity: 0; } }
+    @keyframes fade-in { from { opacity: 0; } }
 }
 
 :root {

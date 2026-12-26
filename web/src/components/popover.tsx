@@ -26,7 +26,7 @@ export function Popover({ id, label, children }: { id: string; label: string; ch
       role="group"
       aria-label={label}
       style={{ width: `min(${WIDTH}px, calc(100vw - ${2 * EDGE}px))` }}
-      className="fixed inset-auto m-0 max-h-[60dvh] overflow-y-auto rounded-xl border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
+      className="fixed inset-auto m-0 max-h-[60dvh] animate-fade-in overflow-y-auto rounded-xl border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
       onBeforeToggle={place}
     >
       {children}

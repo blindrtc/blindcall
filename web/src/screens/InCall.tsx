@@ -218,7 +218,7 @@ export function InCall({ session, view }: { session: Session; view: View }) {
           inert={leaving}
           // Over the call on a phone, beside it elsewhere.
           className={cn(
-            "fixed inset-0 z-20 overflow-hidden bg-background transition-[translate,width] duration-200 ease-out md:static md:w-80 max-md:starting:translate-x-full md:starting:w-0",
+            "fixed inset-0 z-20 overflow-hidden bg-background transition-[translate,width] duration-200 ease-out md:static md:w-80 max-md:animate-slide-in md:animate-widen",
             leaving && "max-md:translate-x-full md:w-0",
           )}
         >

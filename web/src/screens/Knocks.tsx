@@ -14,7 +14,7 @@ export function Knocks({ session, knocks }: { session: Session; knocks: readonly
           aria-label="Waiting to join"
           inert={leaving}
           className={cn(
-            "absolute top-3 right-3 left-3 z-10 flex max-h-[60%] flex-col rounded-xl border bg-popover text-sm text-popover-foreground shadow-lg transition duration-200 sm:left-auto sm:w-88 starting:-translate-y-2 starting:opacity-0",
+            "absolute top-3 right-3 left-3 z-10 flex max-h-[60%] flex-col rounded-xl border bg-popover text-sm text-popover-foreground shadow-lg transition duration-200 sm:left-auto sm:w-88 animate-drop-in",
             leaving && "-translate-y-2 opacity-0",
           )}
         >
@@ -30,7 +30,7 @@ export function Knocks({ session, knocks }: { session: Session; knocks: readonly
                 key={knock.applicant}
                 role="group"
                 aria-label={`${knock.name} wants to join`}
-                className="space-y-1.5 py-3 transition-opacity duration-200 starting:opacity-0"
+                className="space-y-1.5 py-3 animate-fade-in"
               >
                 <div className="flex items-start gap-1.5">
                   <span className="min-w-0 flex-1 py-0.5 font-medium break-words">{knock.name}</span>

@@ -55,7 +55,7 @@ function SettingsDialog({ call, onClose }: { call: InCall; onClose: () => void }
       ref={dialog}
       aria-label="Settings"
       className={cn(
-        "m-auto h-[min(34rem,calc(100dvh-2rem))] w-[min(50rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-xl border bg-background text-sm text-foreground shadow-2xl transition duration-150 backdrop:bg-black/50 backdrop:transition-opacity backdrop:duration-150 starting:scale-97 starting:opacity-0 starting:backdrop:opacity-0",
+        "m-auto h-[min(34rem,calc(100dvh-2rem))] w-[min(50rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-xl border bg-background text-sm text-foreground shadow-2xl transition duration-150 backdrop:bg-black/50 backdrop:transition-opacity backdrop:duration-150 animate-grow-in backdrop:animate-fade-in",
         leaving && "pointer-events-none scale-97 opacity-0 backdrop:opacity-0",
       )}
       onClose={onClose}
