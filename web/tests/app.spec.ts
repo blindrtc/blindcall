@@ -70,6 +70,32 @@ for (const how of ["Direct", "Through the server"] as const) {
   });
 }
 
+/** As browsers do since scrolling can be waited for. */
+function scrollingWithPromises(): void {
+  const scroll = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element, how) {
+    scroll.call(this, how);
+    return Promise.resolve() as unknown as undefined;
+  };
+}
+
+test("the call goes on when a message comes and the chat closes, in a browser whose scrolling returns a promise", async ({
+  browser,
+}) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob", scrollingWithPromises);
+  await bob.getByRole("button", { name: "Chat", exact: true }).click();
+  await alice.getByRole("button", { name: "Chat", exact: true }).click();
+  for (const text of ["one", "two"]) {
+    await alice.getByLabel("Message", { exact: true }).fill(text);
+    await alice.keyboard.press("Enter");
+    await expect(bob.getByRole("list", { name: "Messages" })).toContainText(text);
+  }
+  await bob.getByRole("button", { name: "Close" }).click();
+  await expect(bob.getByRole("list", { name: "Messages" })).toHaveCount(0);
+  await expect(tile(bob, "Alice")).toBeVisible();
+});
+
 test("everyone reads the same safety code, and an admin can remove someone", async ({ browser }) => {
   const alice = await openRoom(browser, "Alice", "Direct");
   const bob = await letIn(browser, alice, "Bob");

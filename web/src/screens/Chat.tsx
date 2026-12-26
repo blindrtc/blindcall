@@ -13,7 +13,10 @@ export function Chat({ lines, onSay }: { lines: readonly Line[]; onSay: (text: s
   const field = useRef<HTMLTextAreaElement>(null);
   const ready = text.trim() !== "";
 
-  useEffect(() => foot.current?.scrollIntoView({ block: "end" }), [lines.length]);
+  // In braces: newer browsers return a promise, which React would call as a cleanup.
+  useEffect(() => {
+    foot.current?.scrollIntoView({ block: "end" });
+  }, [lines.length]);
 
   const send = () => {
     if (!ready) return;
