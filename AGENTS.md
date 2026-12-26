@@ -8,6 +8,9 @@ are in the `blindrtc` repository, beside this one.
 - `web`: the app, in React. `src/call/session.ts` is all that talks to the SDK.
 - `web/tests`: the browser tests. They use the app as a person would, by what is
   written on it.
+- `compose.yaml`: the app on a server, from published images: `web`, which is
+  Caddy with the page, and `blindrtc-server`. HTTPS is left to a proxy in front.
+- `docs/self-hosting.md`: for whoever runs it, and enough on its own.
 
 ## Commands, in `web`
 

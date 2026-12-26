@@ -1,0 +1,15 @@
+services:
+  web:
+    image: ghcr.io/blindrtc/blindcall:0.1.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:8000:8000"]
+
+  server:
+    image: ghcr.io/blindrtc/blindrtc-server:0.1.0
+    restart: unless-stopped
+    environment:
+      BLINDRTC_MEDIA_ADDRESS: ${MEDIA_HOST:?set it in .env}:8081
+      BLINDRTC_CREATE_PASSWORD: ${CREATE_PASSWORD?set it in .env, or leave it empty there}
+    sysctls:
+      net.ipv4.conf.all.arp_ignore: 0
+    ports: ["8081:8081/udp"]

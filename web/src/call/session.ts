@@ -6,7 +6,10 @@ import { Call, type FrameStats, type Member, type Mode, Room, type RoomEvent, ty
 import { capture, type Source } from "@/call/capture";
 import { play } from "@/call/sounds";
 
-const server: string = import.meta.env.VITE_BLINDRTC_SERVER ?? "ws://127.0.0.1:8080/";
+/** Beside the page, unless told otherwise. */
+const server: string =
+  import.meta.env.VITE_BLINDRTC_SERVER ??
+  (import.meta.env.DEV ? "ws://127.0.0.1:8080/" : `${location.origin.replace("http", "ws")}/server`);
 
 export type EndReason = Extract<RoomEvent, { type: "ended" }>["reason"];
 export type Knock = Omit<Extract<RoomEvent, { type: "knock" }>, "type">;

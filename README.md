@@ -29,8 +29,7 @@ npm run dev          # http://127.0.0.1:5174
 ```
 
 Open a room, and open its link in another tab or browser. The app uses the
-server in `VITE_BLINDRTC_SERVER`, `ws://127.0.0.1:8080/` by default, read when it
-is built or started.
+server at `ws://127.0.0.1:8080/`, or the one in `VITE_BLINDRTC_SERVER`.
 
 `npm test` runs the app in Chromium against a server it builds from the
 neighbouring repository. On NixOS, run it inside `nix develop`; elsewhere, run
@@ -38,9 +37,26 @@ neighbouring repository. On NixOS, run it inside `nix develop`; elsewhere, run
 
 ## On a server
 
-`npm run build` writes the page to `web/dist`. Browsers give a camera only to a
-page served over HTTPS, and whoever can change the page can listen in: serve it
-as read-only files, apart from everything else.
+Needs Docker, and a reverse proxy that does HTTPS: Caddy, Traefik, nginx, a
+Cloudflare Tunnel, whichever you have.
+
+```
+cp .env.example .env     # and fill it in
+docker compose up -d
+```
+
+Then point the proxy at `http://127.0.0.1:8000`, and open UDP 8081 for sound and
+picture. [`docs/self-hosting.md`](docs/self-hosting.md) has every step and how to
+check it, for you or for an AI agent that does it for you.
+
+### Building the images
+
+They are not published yet. Until then, with the SDK built as above:
+
+```
+docker build -t ghcr.io/blindrtc/blindrtc-server:0.1.0 ../blindrtc
+docker build -t ghcr.io/blindrtc/blindcall:0.1.0 --build-context sdk=../blindrtc/web/sdk web
+```
 
 ## License
 
