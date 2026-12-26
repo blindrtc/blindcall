@@ -45,6 +45,8 @@ export function useDevices(which: Device, track: MediaStreamTrack | undefined) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
 
   useEffect(() => {
+    // Absent on a page without HTTPS.
+    if (navigator.mediaDevices === undefined) return;
     let gone = false;
     const look = async () => {
       const all = await navigator.mediaDevices.enumerateDevices();

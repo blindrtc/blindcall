@@ -484,6 +484,41 @@ test("another camera takes over during the call, and is the one used next time",
   await expect.poll(inUse).toBe("fake_device_1");
 });
 
+test("someone with more than one camera picks it beside the button", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const inUse = () =>
+    alice
+      .locator('figure[aria-label="Alice (you)"] video')
+      .evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).getVideoTracks()[0]?.label);
+  await alice.getByRole("button", { name: "Camera", exact: true }).click();
+  await expect.poll(inUse).toBe("fake_device_0");
+
+  await alice.getByRole("button", { name: "Choose a camera" }).click();
+  const list = alice.getByRole("group", { name: "Cameras" });
+  await expect(list.getByRole("button", { name: "fake_device_0" })).toHaveAttribute("aria-pressed", "true");
+  await list.getByRole("button", { name: "fake_device_1" }).click();
+  await expect.poll(inUse).toBe("fake_device_1");
+  await expect(list).toBeHidden();
+
+  const dialog = await settings(alice, "Video");
+  await expect(dialog.getByLabel("Camera").locator("option:checked")).toHaveText("fake_device_1");
+});
+
+test("nobody with one camera is asked which", async ({ browser }) => {
+  const alice = await open(browser, "Alice", appUrl, () => {
+    const original = MediaDevices.prototype.enumerateDevices;
+    MediaDevices.prototype.enumerateDevices = async function () {
+      const all = await original.call(this);
+      const first = all.find(({ kind }) => kind === "videoinput");
+      return all.filter((device) => device.kind !== "videoinput" || device === first);
+    };
+  });
+  await alice.getByRole("button", { name: "Open the room" }).click();
+  await alice.getByRole("button", { name: "Camera", exact: true }).click();
+  await sees(alice, "Alice (you)");
+  await expect(alice.getByRole("button", { name: "Choose a camera" })).toHaveCount(0);
+});
+
 test("a chosen camera that is gone leaves the browser's own choice", async ({ browser }) => {
   const alice = await open(browser, "Alice", appUrl, () => {
     localStorage.setItem("blindcall.settings", JSON.stringify({ camera: "unplugged" }));

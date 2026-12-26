@@ -1,4 +1,4 @@
-import { Check, Link2, MessageSquare, Mic, MicOff, MonitorUp, PhoneOff, Users, Video, VideoOff, WifiOff, X } from "lucide-react";
+import { Check, Link2, MessageSquare, Mic, MicOff, MonitorUp, PhoneOff, Users, WifiOff, X } from "lucide-react";
 import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -8,6 +8,7 @@ import { useSpeaking } from "@/call/useSpeaking";
 import { Button } from "@/components/button";
 import { useLeaving } from "@/lib/leaving";
 import { cn } from "@/lib/utils";
+import { CameraButton } from "@/screens/CameraButton";
 import { Chat } from "@/screens/Chat";
 import { Knocks } from "@/screens/Knocks";
 import { People } from "@/screens/People";
@@ -39,14 +40,13 @@ export function InCall({ session, view }: { session: Session; view: View }) {
     ...others.map(({ leaf }) => ({ key: trackKey(leaf, "camera"), track: view.tracks.get(trackKey(leaf, "mic")) })),
   ]);
 
-  const toggle = (source: Source) => {
-    session.toggle(source).catch((error: unknown) => {
-      // Whoever closes the browser's list of screens meant to.
-      if (source === "screen" && error instanceof Error && error.name === "NotAllowedError") return;
-      const { title, description } = problemOf(source, error);
-      toast.error(title, { description });
-    });
+  const report = (source: Source) => (error: unknown) => {
+    // Whoever closes the browser's list of screens meant to.
+    if (source === "screen" && error instanceof Error && error.name === "NotAllowedError") return;
+    const { title, description } = problemOf(source, error);
+    toast.error(title, { description });
   };
+  const toggle = (source: Source) => void session.toggle(source).catch(report(source));
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(location.href);
@@ -189,15 +189,11 @@ export function InCall({ session, view }: { session: Session; view: View }) {
           >
             {view.own.mic ? <Mic /> : <MicOff />}
           </Button>
-          <Button
-            variant={view.own.camera ? "default" : "secondary"}
-            size="icon-lg"
-            aria-label="Camera"
-            aria-pressed={view.own.camera !== undefined}
-            onClick={() => toggle("camera")}
-          >
-            {view.own.camera ? <Video /> : <VideoOff />}
-          </Button>
+          <CameraButton
+            track={view.own.camera}
+            onToggle={() => toggle("camera")}
+            onChosen={() => void session.renew("camera").catch(report("camera"))}
+          />
           {canShareScreen ? (
             <Button
               variant={view.own.screen ? "default" : "secondary"}
