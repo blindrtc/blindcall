@@ -6,6 +6,23 @@ const APP = 4174;
 /** A server that lets only who knows its password open a room. */
 export const closed = { port: 8149, password: "long enough to be one" };
 
+function server(port: number, media: string, password = "") {
+  const settings = {
+    BLINDRTC_LISTEN: `127.0.0.1:${port}`,
+    BLINDRTC_MEDIA_ADDRESS: media,
+    ...(password && { BLINDRTC_CREATE_PASSWORD: password }),
+  };
+  return {
+    command: `docker run --rm --init --network host ${Object.keys(settings).map((name) => `-e ${name}`).join(" ")} ghcr.io/blindrtc/blindrtc-server:0.1.0`,
+    env: settings,
+    port,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    // Killed outright, docker would leave the container running.
+    gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5_000 },
+  };
+}
+
 export default defineConfig({
   testDir: "tests",
   timeout: 60_000,
@@ -29,29 +46,8 @@ export default defineConfig({
     },
   ],
   webServer: [
-    {
-      command: "cargo run -q -p blindrtc-server",
-      cwd: "../../blindrtc",
-      env: {
-        BLINDRTC_LISTEN: `127.0.0.1:${SERVER}`,
-        BLINDRTC_MEDIA_ADDRESS: `127.0.0.1:${MEDIA}`,
-      },
-      port: SERVER,
-      reuseExistingServer: false,
-      timeout: 300_000,
-    },
-    {
-      command: "cargo run -q -p blindrtc-server",
-      cwd: "../../blindrtc",
-      env: {
-        BLINDRTC_LISTEN: `127.0.0.1:${closed.port}`,
-        BLINDRTC_MEDIA_ADDRESS: "127.0.0.1:0",
-        BLINDRTC_CREATE_PASSWORD: closed.password,
-      },
-      port: closed.port,
-      reuseExistingServer: false,
-      timeout: 300_000,
-    },
+    server(SERVER, `127.0.0.1:${MEDIA}`),
+    server(closed.port, "127.0.0.1:0", closed.password),
     {
       command: "npm run build && npm run preview",
       env: { VITE_BLINDRTC_SERVER: `ws://127.0.0.1:${SERVER}/` },

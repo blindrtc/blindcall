@@ -7,9 +7,9 @@ everyone has left.
 
 ## Status
 
-Being written, like blindrtc itself. Nothing has been audited. Do not rely on
-this for anything people's safety depends on. It is tested in Chromium; Safari
-and phones have not been tried yet.
+Version 0.1, for trying out. **Nothing has been audited: do not rely on it for
+anything people's safety depends on.** It is tested in Chromium; Safari and phones
+have not been tried yet.
 
 ## What it does
 

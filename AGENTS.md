@@ -1,7 +1,7 @@
 # AGENTS.md
 
-BlindCall is an app over the blindrtc SDK. The protocol, the server and the SDK
-are in the `blindrtc` repository, beside this one.
+BlindCall is an app over `@blindrtc/sdk`. The protocol, the server and the SDK are
+in the [`blindrtc`](https://github.com/blindrtc/blindrtc) repository.
 
 ## Layout
 
@@ -9,20 +9,21 @@ are in the `blindrtc` repository, beside this one.
 - `web/tests`: the browser tests. They use the app as a person would, by what is
   written on it.
 - `compose.yaml`: the app on a server, from published images: `blindcall`,
-  which is Caddy with the page, and `blindrtc-server`. HTTPS is left to a proxy in front.
+  which is Caddy with the page, and `blindrtc-server`. HTTPS is left to a proxy in
+  front.
 - `docs/self-hosting.md`: for whoever runs it, and enough on its own.
 
 ## Commands, in `web`
 
 - `npm install`, `npm run dev`, `npm run check`
-- `npm test`: Chromium, against a server it builds from `blindrtc`. On NixOS,
-  inside `nix develop`
-- The images, until they are published, from the root and with the SDK built:
-  `docker build -t ghcr.io/blindrtc/blindrtc-server:0.1.0 ../blindrtc` and
-  `docker build -t ghcr.io/blindrtc/blindcall:0.1.0 --build-context
-  sdk=../blindrtc/web/sdk web`
-- The app uses the SDK as built: after changing it, `npm run build` in
-  `blindrtc/web/sdk`, and `npm run wasm` there first if the core changed
+- `npm test`: Chromium, against the published server's image, so it needs Docker.
+  Run `npx playwright install chromium` once; on NixOS, use `nix develop` instead
+- To try an SDK that is not released: `npm install --no-save` with the path of
+  `web/sdk` in a clone of `blindrtc`, where it is built
+- A new version of the SDK goes into `web/package.json`; of the server, into
+  `compose.yaml`, `README.md` and `web/playwright.config.ts`
+- CI runs the check and the tests on `main` and on pull requests. A tag `v*` starts
+  the release, which publishes the page's image
 
 ## Code
 
