@@ -633,6 +633,61 @@ test("someone can be made quieter or silent, for whoever asks alone", async ({ b
   await expect(alice.getByRole("button", { name: "Volume of Alice (you)" })).toHaveCount(0);
 });
 
+test("the sound of a shared screen is changed apart from the voice of whoever shares it", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Through the server");
+  const bob = await letIn(browser, alice, "Bob", () => {
+    const original = MediaDevices.prototype.getDisplayMedia;
+    MediaDevices.prototype.getDisplayMedia = async function (wanted) {
+      const [picture] = (await original.call(this, wanted)).getVideoTracks();
+      const [sound] = (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks();
+      return new MediaStream([picture!, sound!]);
+    };
+  });
+  await bob.getByRole("button", { name: "Microphone", exact: true }).click();
+  await bob.getByRole("button", { name: "Share screen", exact: true }).click();
+  const heard = (name: string) =>
+    tile(alice, name)
+      .locator("video")
+      .evaluate(({ volume, muted }: HTMLVideoElement) => ({ volume, muted }));
+  await expect.poll(() => heard("Bob's screen")).toEqual({ volume: 1, muted: false });
+  await expect.poll(() => heard("Bob")).toEqual({ volume: 1, muted: false });
+
+  await tile(alice, "Bob's screen").click({ button: "right" });
+  const menu = alice.getByRole("group", { name: "Volume of Bob's screen" });
+  await menu.getByRole("slider", { name: "Volume" }).fill("30");
+  await menu.getByRole("button", { name: "Mute" }).click();
+  await alice.keyboard.press("Escape");
+  expect(await heard("Bob's screen")).toEqual({ volume: 0.3, muted: true });
+  expect(await heard("Bob")).toEqual({ volume: 1, muted: false });
+
+  // Shared again, it is as loud as it was left.
+  const share = bob.getByRole("button", { name: "Share screen", exact: true });
+  await share.click();
+  await expect(tile(alice, "Bob's screen")).toHaveCount(0);
+  await share.click();
+  await expect.poll(() => heard("Bob's screen")).toEqual({ volume: 0.3, muted: true });
+});
+
+test("the menu of a screen shared without sound says so", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob", () => {
+    const original = MediaDevices.prototype.getDisplayMedia;
+    MediaDevices.prototype.getDisplayMedia = async function (wanted) {
+      return new MediaStream((await original.call(this, wanted)).getVideoTracks());
+    };
+  });
+  await bob.getByRole("button", { name: "Share screen", exact: true }).click();
+  await sees(alice, "Bob's screen");
+  const menu = alice.getByRole("group", { name: "Volume of Bob's screen" });
+  await tile(alice, "Bob's screen").click({ button: "right" });
+  await expect(menu).toContainText("shared without sound");
+  await expect(menu.getByRole("slider")).toHaveCount(0);
+  await alice.keyboard.press("Escape");
+  await tile(alice, "Bob's screen").hover();
+  await alice.getByRole("button", { name: "Volume of Bob's screen" }).click();
+  await expect(menu).toBeVisible();
+});
+
 test("a picture glides to its new place, unless animations are off", async ({ browser }) => {
   const alice = await open(browser, "Alice", appUrl, () => {
     const page = globalThis as unknown as { glided: number };
@@ -655,6 +710,32 @@ test("a picture glides to its new place, unless animations are off", async ({ br
   await tile(alice, "Alice (you)").dblclick();
   await expect(alice.getByRole("button", { name: "Enlarge Alice (you)" })).toBeAttached();
   expect(await glided()).toBe(1);
+});
+
+test("a picture glides both ways to where it stays", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  for (const name of ["Bob", "Carol"]) await letIn(browser, alice, name);
+  const width = async () => Math.round((await tile(alice, "Bob").boundingBox())?.width ?? 0);
+  // Where the browser takes it to be going, which it asks once.
+  const goal = () =>
+    alice.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const original = Document.prototype.startViewTransition;
+          document.startViewTransition = (change) => {
+            const transition = original.call(document, change);
+            const bob = () => document.querySelector('figure[aria-label="Bob"]')!.getBoundingClientRect().width;
+            void transition.updateCallbackDone.then(() => resolve(Math.round(bob())));
+            return transition;
+          };
+          document.querySelector('figure[aria-label="Bob"]')!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+        }),
+    );
+  const small = await width();
+  const large = await goal();
+  await expect.poll(width).toBeGreaterThan(small);
+  expect(large).toBe(await width());
+  expect(await goal()).toBe(small);
 });
 
 test("the developer page is there for whoever asks for it, and stays", async ({ browser }) => {

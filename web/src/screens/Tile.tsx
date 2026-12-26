@@ -28,7 +28,12 @@ interface Props {
 
 export function Tile(props: Props) {
   const { name, picture, sound, whole, muted, speaking, volume, spotlit, onSpotlight, onSilenced } = props;
-  const { menu, onContextMenu } = useVolumeMenu(name, volume, (volume) => props.onVolume?.(volume));
+  const { menu, onContextMenu } = useVolumeMenu({
+    name,
+    volume,
+    soundless: whole === true && sound === undefined,
+    onChange: (volume) => props.onVolume?.(volume),
+  });
   const level = volume?.level ?? 1;
   const video = useRef<HTMLVideoElement>(null);
   const { speaker } = useSettings();

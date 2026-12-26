@@ -105,7 +105,7 @@ export function InCall({ session, view }: { session: Session; view: View }) {
           picture={view.tracks.get(screen)}
           sound={view.tracks.get(trackKey(leaf, "screen_audio"))}
           whole
-          {...(view.tracks.has(trackKey(leaf, "screen_audio")) ? volume(`${fingerprint} screen`) : {})}
+          {...volume(`${fingerprint} screen`)}
           {...spotlight(screen)}
         />,
       );
