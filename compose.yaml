@@ -1,10 +1,10 @@
 services:
-  web:
+  blindcall:
     image: ghcr.io/blindrtc/blindcall:0.1.0
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]
 
-  server:
+  blindrtc-server:
     image: ghcr.io/blindrtc/blindrtc-server:0.1.0
     restart: unless-stopped
     environment:

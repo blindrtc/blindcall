@@ -20,7 +20,7 @@
 	handle /server {
 		# It answers at its root only.
 		rewrite /
-		reverse_proxy server:8080
+		reverse_proxy blindrtc-server:8080
 	}
 
 	handle {

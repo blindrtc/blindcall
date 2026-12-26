@@ -6,8 +6,8 @@ Everything it takes, for a person or for an AI agent doing it for one.
 
 | Part | What it does | Where it listens |
 |---|---|---|
-| `web` | Serves the page, and passes `/server` on to `server` | `127.0.0.1:8000`, plain HTTP |
-| `server` | Hands on encrypted messages, sound and picture | UDP 8081, open to the internet |
+| `blindcall` | Serves the page, and passes `/server` on to `blindrtc-server` | `127.0.0.1:8000`, plain HTTP |
+| `blindrtc-server` | Hands on encrypted messages, sound and picture | UDP 8081, open to the internet |
 | Your reverse proxy | HTTPS for the page | TCP 443 |
 
 Nothing is stored: there is no database and no volume to back up.
@@ -40,7 +40,7 @@ Nothing is stored: there is no database and no volume to back up.
    docker compose up -d
    ```
 
-   `docker compose logs server` should show `listening on` and, after
+   `docker compose logs blindrtc-server` should show `listening on` and, after
    `media on udp`, the public IP address of the machine. The name in
    `MEDIA_HOST` is looked up once, when the server starts.
 
@@ -55,12 +55,12 @@ Nothing is stored: there is no database and no volume to back up.
    ```
    docker run -d --name caddy --restart unless-stopped \
      --network blindcall_default -p 80:80 -p 443:443 -v caddy:/data \
-     caddy:2-alpine caddy reverse-proxy --from call.example.org --to web:8000
+     caddy:2-alpine caddy reverse-proxy --from call.example.org --to blindcall:8000
    ```
 
    **You have one.** Point it at `http://127.0.0.1:8000`. If it runs in a
    container itself, put it on this project's network, `blindcall_default`, and
-   point it at `http://web:8000`. It has to pass WebSockets on. Most do by
+   point it at `http://blindcall:8000`. It has to pass WebSockets on. Most do by
    themselves; nginx has to be told:
 
    ```
@@ -75,6 +75,53 @@ Nothing is stored: there is no database and no volume to back up.
 5. Try it: open a room of the kind **Through the server**, and join it from a
    phone on mobile data with both cameras on. This uses every part.
 
+## Traefik
+
+Traefik in a container finds the page by labels. Put this into
+`compose.override.yaml`, which Compose reads by itself, with the page's name and
+the names of your own network, entry point and certificate resolver:
+
+```yaml
+services:
+  blindcall:
+    ports: !reset []
+    networks: [default, traefik]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik
+      traefik.http.routers.blindcall.rule: Host(`call.example.org`)
+      traefik.http.routers.blindcall.entrypoints: websecure
+      traefik.http.routers.blindcall.tls.certresolver: letsencrypt
+      traefik.http.services.blindcall.loadbalancer.server.port: "8000"
+
+networks:
+  traefik:
+    external: true
+```
+
+Only `blindcall` has to share a network with Traefik. It reaches
+`blindrtc-server` over the project's own network, `default`.
+
+## Docker Swarm
+
+`docker stack deploy` reads `compose.yaml` differently, so change a copy of it:
+
+- **Take out the `ports` of `blindcall`.** A swarm ignores the `127.0.0.1` and
+  would open the page to the internet without HTTPS. Put `blindcall` on your
+  proxy's network instead. For Traefik, the labels above go under `deploy`.
+- **Publish UDP 8081 with `mode: host`.** Otherwise the swarm hides people's own
+  addresses from the server, which it needs to connect them:
+
+  ```yaml
+  ports:
+    - { target: 8081, published: 8081, protocol: udp, mode: host }
+  ```
+
+- **Keep `blindrtc-server` at one replica, on the machine `MEDIA_HOST` leads to**
+  (`deploy.placement.constraints`). Its rooms are in its memory.
+- **Set `MEDIA_HOST` and `CREATE_PASSWORD` in the shell**, as a stack does not read
+  `.env`.
+
 ## When something does not work
 
 | What you see | Look at |
@@ -83,7 +130,7 @@ Nothing is stored: there is no database and no volume to back up.
 | It stays at connecting to the server | The proxy does not pass WebSockets on |
 | People are in the room but there is no sound or picture | UDP 8081 is closed, or `MEDIA_HOST` leads to a proxy instead of the machine |
 | "Direct" rooms fail between some networks, "Through the server" works | Expected: some networks let no two people connect directly |
-| `server` keeps restarting | `docker compose logs server` says which setting it refuses |
+| `blindrtc-server` keeps restarting | `docker compose logs blindrtc-server` says which setting it refuses |
 
 ## Good to know
 
