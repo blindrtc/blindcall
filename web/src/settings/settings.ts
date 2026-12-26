@@ -14,6 +14,7 @@ export interface Settings extends Record<Device, string> {
   theme: Theme;
   sounds: boolean;
   animations: boolean;
+  developer: boolean;
   noise: Noise;
 }
 
@@ -21,6 +22,7 @@ const KEY = "blindcall.settings";
 const DEFAULTS: Settings = {
   theme: "system",
   animations: true,
+  developer: false,
   sounds: true,
   noise: "standard",
   camera: "",

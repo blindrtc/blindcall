@@ -1,4 +1,4 @@
-import { Check, Link2, MessageSquare, Mic, MicOff, MonitorUp, PhoneOff, Users, WifiOff, X } from "lucide-react";
+import { MessageSquare, Mic, MicOff, MonitorUp, PhoneOff, Users, WifiOff, X } from "lucide-react";
 import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -6,15 +6,18 @@ import { canShareScreen, problemOf, type Source } from "@/call/capture";
 import { type Session, trackKey, type View } from "@/call/session";
 import { useSpeaking } from "@/call/useSpeaking";
 import { Button } from "@/components/button";
+import { glide } from "@/lib/glide";
 import { useLeaving } from "@/lib/leaving";
 import { cn } from "@/lib/utils";
 import { CameraButton } from "@/screens/CameraButton";
 import { Chat } from "@/screens/Chat";
 import { Knocks } from "@/screens/Knocks";
+import { LinkButton } from "@/screens/LinkButton";
 import { People } from "@/screens/People";
 import { Since } from "@/screens/Since";
 import { Stage } from "@/screens/Stage";
 import { Tile } from "@/screens/Tile";
+import { FULL, type Volume } from "@/screens/Volume";
 import { Wordmark } from "@/screens/Wordmark";
 import { SettingsButton } from "@/settings/Settings";
 
@@ -25,7 +28,8 @@ export function InCall({ session, view }: { session: Session; view: View }) {
   const { shown, leaving, element } = useLeaving<Panel, HTMLElement>(panel);
   const [spotlit, setSpotlit] = useState<string | null>(null);
   const [silenced, setSilenced] = useState(false);
-  const [copied, setCopied] = useState(false);
+  /** By fingerprint, so that whoever reloads is as loud as before. */
+  const [volumes, setVolumes] = useState<Record<string, Volume>>({});
   const [read, setRead] = useState(0);
   const unread = view.chat.length - read;
   const onSilenced = useCallback(() => setSilenced(true), []);
@@ -47,24 +51,20 @@ export function InCall({ session, view }: { session: Session; view: View }) {
     toast.error(title, { description });
   };
   const toggle = (source: Source) => void session.toggle(source).catch(report(source));
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error("The link was not copied", { description: "Copy it from the address bar." });
-    }
-  };
   const playAll = () => {
     for (const video of document.querySelectorAll("video")) void video.play().catch(() => undefined);
     setSilenced(false);
   };
 
   const spotlight = (key: string) => ({
+    id: key.replace(":", "-"),
     spotlit: spotlit === key,
-    onSpotlight: () => setSpotlit((was) => (was === key ? null : key)),
+    onSpotlight: () => glide(() => setSpotlit((was) => (was === key ? null : key))),
     onSilenced,
+  });
+  const volume = (whose: string) => ({
+    volume: volumes[whose] ?? FULL,
+    onVolume: (volume: Volume) => setVolumes((all) => ({ ...all, [whose]: volume })),
   });
   const tiles: ReactElement[] = [
     <Tile
@@ -80,7 +80,7 @@ export function InCall({ session, view }: { session: Session; view: View }) {
     tiles.push(<Tile key="screen" name="Your screen" picture={view.own.screen} whole {...spotlight("screen")} />);
   }
   const screens: string[] = [];
-  for (const { leaf, name } of others) {
+  for (const { leaf, name, fingerprint } of others) {
     const camera = trackKey(leaf, "camera");
     const screen = trackKey(leaf, "screen");
     const mic = view.tracks.get(trackKey(leaf, "mic"));
@@ -92,6 +92,7 @@ export function InCall({ session, view }: { session: Session; view: View }) {
         sound={mic}
         muted={mic === undefined}
         speaking={speaking.has(camera)}
+        {...volume(fingerprint)}
         {...spotlight(camera)}
       />,
     );
@@ -104,6 +105,7 @@ export function InCall({ session, view }: { session: Session; view: View }) {
           picture={view.tracks.get(screen)}
           sound={view.tracks.get(trackKey(leaf, "screen_audio"))}
           whole
+          {...(view.tracks.has(trackKey(leaf, "screen_audio")) ? volume(`${fingerprint} screen`) : {})}
           {...spotlight(screen)}
         />,
       );
@@ -150,9 +152,7 @@ export function InCall({ session, view }: { session: Session; view: View }) {
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <Button variant="secondary" size="icon" aria-label={copied ? "Link copied" : "Copy the room's link"} onClick={copyLink}>
-              {copied ? <Check /> : <Link2 />}
-            </Button>
+            <LinkButton />
             {panelButton("people", "People", <Users />, 0)}
             {panelButton("chat", "Chat", <MessageSquare />, panel === "chat" ? 0 : unread)}
             <SettingsButton call={{ session, view }} />

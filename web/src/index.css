@@ -106,6 +106,17 @@
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;
     }
+  /* Only the pictures glide: see glide.ts. */
+  :root {
+    view-transition-name: none;
+    }
+  ::view-transition {
+    pointer-events: none;
+    }
+  ::view-transition-group(*) {
+    animation-duration: 200ms;
+    animation-timing-function: ease-out;
+    }
   html {
     @apply font-sans;
     }

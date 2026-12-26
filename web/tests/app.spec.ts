@@ -2,6 +2,8 @@
 
 import { type Browser, type Locator, type Page, expect, test } from "@playwright/test";
 
+import jsQR from "jsqr";
+
 import { closed } from "../playwright.config";
 
 const appUrl = "/";
@@ -561,11 +563,117 @@ test("settings show that the microphone hears, and let go of it when they close"
   await expect.poll(states).toEqual(["ended", "ended"]);
 });
 
+/** What a phone would read off the picture. */
+async function readCode(code: Locator): Promise<string | undefined> {
+  const { pixels, side } = await code.evaluate(async (svg) => {
+    const image = new Image();
+    image.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+    await image.decode();
+    const side = 600;
+    const canvas = Object.assign(document.createElement("canvas"), { width: side, height: side });
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0, side, side);
+    return { pixels: [...context.getImageData(0, 0, side, side).data], side };
+  });
+  return jsQR(new Uint8ClampedArray(pixels), side, side)?.data;
+}
+
+test("the room's link can be copied or read off a code, for as many people as needed", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  await alice.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await alice.getByRole("button", { name: "Room link" }).click();
+  const dialog = alice.getByRole("dialog", { name: "Room link" });
+  await expect(dialog.getByRole("textbox", { name: "Link" })).toHaveValue(alice.url());
+  await dialog.getByRole("button", { name: "Copy" }).click();
+  await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await alice.evaluate(() => navigator.clipboard.readText())).toBe(alice.url());
+  expect(await readCode(dialog.getByRole("img", { name: "QR code of the link" }))).toBe(alice.url());
+
+  const bob = await open(browser, "Bob", alice.url());
+  await bob.getByRole("button", { name: "Ask to join" }).click();
+  await expect(bob.getByText("Waiting to be let in")).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await alice.getByRole("group", { name: "Bob wants to join" }).getByRole("button", { name: "Let in" }).click();
+  await expect(tile(bob, "Bob (you)")).toBeVisible();
+});
+
+test("someone can be made quieter or silent, for whoever asks alone", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  const carol = await letIn(browser, alice, "Carol");
+  await bob.getByRole("button", { name: "Microphone", exact: true }).click();
+  const heard = (page: Page) =>
+    tile(page, "Bob")
+      .locator("video")
+      .evaluate(({ volume, muted }: HTMLVideoElement) => ({ volume, muted }));
+  await expect.poll(() => heard(alice)).toEqual({ volume: 1, muted: false });
+
+  await tile(alice, "Bob").hover();
+  await alice.getByRole("button", { name: "Volume of Bob" }).click();
+  const menu = alice.getByRole("group", { name: "Volume of Bob" });
+  await menu.getByRole("slider", { name: "Volume" }).fill("40");
+  expect(await heard(alice)).toEqual({ volume: 0.4, muted: false });
+  await menu.getByRole("button", { name: "Mute" }).click();
+  expect((await heard(alice)).muted).toBe(true);
+  await expect(menu.getByRole("slider", { name: "Volume" })).toHaveValue("40");
+  await alice.keyboard.press("Escape");
+  await expect(tile(alice, "Bob").getByRole("img", { name: "Muted for you" })).toBeVisible();
+
+  await tile(alice, "Bob").click({ button: "right" });
+  await menu.getByRole("button", { name: "Mute" }).click();
+  expect(await heard(alice)).toEqual({ volume: 0.4, muted: false });
+
+  // Bob comes back as another member of the group, and is the same person.
+  await bob.reload();
+  await expect(tile(bob, "Bob (you)")).toBeVisible();
+  await bob.getByRole("button", { name: "Microphone", exact: true }).click();
+  await expect.poll(() => heard(alice)).toEqual({ volume: 0.4, muted: false });
+  await expect.poll(() => heard(carol)).toEqual({ volume: 1, muted: false });
+  await expect(alice.getByRole("button", { name: "Volume of Alice (you)" })).toHaveCount(0);
+});
+
+test("a picture glides to its new place, unless animations are off", async ({ browser }) => {
+  const alice = await open(browser, "Alice", appUrl, () => {
+    const page = globalThis as unknown as { glided: number };
+    page.glided = 0;
+    const original = Document.prototype.startViewTransition;
+    Document.prototype.startViewTransition = function (change) {
+      page.glided += 1;
+      return original.call(this, change);
+    };
+  });
+  await alice.getByRole("button", { name: "Open the room" }).click();
+  const glided = () => alice.evaluate(() => (globalThis as unknown as { glided: number }).glided);
+  await tile(alice, "Alice (you)").dblclick();
+  await expect(alice.getByRole("button", { name: "Back to the grid" })).toBeAttached();
+  expect(await glided()).toBe(1);
+
+  const dialog = await settings(alice, "Appearance");
+  await dialog.getByRole("switch", { name: "Animations" }).click();
+  await closeSettings(dialog);
+  await tile(alice, "Alice (you)").dblclick();
+  await expect(alice.getByRole("button", { name: "Enlarge Alice (you)" })).toBeAttached();
+  expect(await glided()).toBe(1);
+});
+
+test("the developer page is there for whoever asks for it, and stays", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const dialog = await settings(alice, "Appearance");
+  await expect(dialog.getByRole("button", { name: "Developer" })).toHaveCount(0);
+  await dialog.getByRole("switch", { name: "Developer page" }).click();
+  await expect(dialog.getByRole("button", { name: "Developer" })).toBeVisible();
+  await alice.reload();
+  await settings(alice, "Developer");
+  await expect(dialog.getByLabel("Version")).toHaveText(/^\d+\.\d+\.\d+$/);
+});
+
 test("the developer page counts the frames of the call", async ({ browser }) => {
   const alice = await openRoom(browser, "Alice", "Direct");
   const bob = await letIn(browser, alice, "Bob");
   await bob.getByRole("button", { name: "Camera", exact: true }).click();
   await sees(alice, "Bob");
+  await (await settings(alice, "Appearance")).getByRole("switch", { name: "Developer page" }).click();
   const dialog = await settings(alice, "Developer");
   const frames = async () => Number(await dialog.getByLabel("Frames decrypted").textContent());
   await expect.poll(frames, { timeout: 10_000 }).toBeGreaterThan(0);

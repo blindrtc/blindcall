@@ -1,4 +1,4 @@
-import { AudioLines, Code, Settings2, SunMoon, Video, X } from "lucide-react";
+import { AudioLines, Code, Settings2, SunMoon, Video } from "lucide-react";
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -7,7 +7,7 @@ import { problemOf } from "@/call/capture";
 import type { Session, View } from "@/call/session";
 import { play } from "@/call/sounds";
 import { Button } from "@/components/button";
-import { settled } from "@/lib/leaving";
+import { Dialog } from "@/components/dialog";
 import { cn } from "@/lib/utils";
 import { useDevices, useLevel, useMonitor, useTrack } from "@/settings/devices";
 import { type Device, type Noise, type Theme, choose, useSettings } from "@/settings/settings";
@@ -15,11 +15,11 @@ import { type Device, type Noise, type Theme, choose, useSettings } from "@/sett
 /** Absent outside a call. */
 type InCall = { session: Session; view: View } | undefined;
 
-const SECTIONS: { name: string; icon: ReactElement; callOnly?: boolean; body: (call: InCall) => ReactNode }[] = [
+const SECTIONS: { name: string; icon: ReactElement; body: (call: InCall) => ReactNode }[] = [
   { name: "Audio", icon: <AudioLines />, body: (call) => <Audio call={call} /> },
   { name: "Video", icon: <Video />, body: (call) => <Camera call={call} /> },
   { name: "Appearance", icon: <SunMoon />, body: () => <Appearance /> },
-  { name: "Developer", icon: <Code />, callOnly: true, body: (call) => call && <Developer {...call} /> },
+  { name: "Developer", icon: <Code />, body: (call) => call && <Developer {...call} /> },
 ];
 
 export function SettingsButton({ call }: { call?: InCall }) {
@@ -35,68 +35,39 @@ export function SettingsButton({ call }: { call?: InCall }) {
 }
 
 function SettingsDialog({ call, onClose }: { call: InCall; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState("Audio");
-  const [leaving, setLeaving] = useState(false);
-  const sections = SECTIONS.filter((section) => call !== undefined || !section.callOnly);
-
-  useEffect(() => {
-    if (!dialog.current?.open) dialog.current?.showModal();
-  }, []);
-
-  // Closed only once it is out of sight, since a closed dialog is not drawn.
-  useEffect(() => {
-    const element = dialog.current;
-    if (leaving && element !== null) void settled(element).then(() => element.close());
-  }, [leaving]);
+  const { developer } = useSettings();
+  const sections = SECTIONS.filter((section) => section.name !== "Developer" || (developer && call !== undefined));
 
   return (
-    <dialog
-      ref={dialog}
-      aria-label="Settings"
-      className={cn(
-        "m-auto h-[min(34rem,calc(100dvh-2rem))] w-[min(50rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-xl border bg-background text-sm text-foreground shadow-2xl transition duration-150 backdrop:bg-black/50 backdrop:transition-opacity backdrop:duration-150 animate-grow-in backdrop:animate-fade-in",
-        leaving && "pointer-events-none scale-97 opacity-0 backdrop:opacity-0",
-      )}
+    <Dialog
+      title="Settings"
+      className="h-[min(34rem,calc(100dvh-2rem))] w-[min(50rem,calc(100vw-2rem))]"
       onClose={onClose}
-      onCancel={(event) => {
-        event.preventDefault();
-        setLeaving(true);
-      }}
-      // The backdrop is part of the dialog, which its contents cover whole.
-      onClick={(event) => event.target === event.currentTarget && setLeaving(true)}
     >
-      <div className="flex h-full flex-col">
-        <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-4">
-          <h2 className="font-medium">Settings</h2>
-          <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setLeaving(true)}>
-            <X />
-          </Button>
-        </header>
-        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <nav className="flex shrink-0 gap-1 border-b p-2 sm:w-44 sm:flex-col sm:border-r sm:border-b-0 sm:p-3">
-            {sections.map((section) => (
-              <button
-                key={section.name}
-                type="button"
-                aria-current={section.name === name ? "page" : undefined}
-                className={cn(
-                  "flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:flex-none sm:flex-row sm:gap-2.5 sm:px-2.5 sm:py-1.5 sm:text-sm [&_svg]:size-4 [&_svg]:shrink-0",
-                  section.name === name ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/50",
-                )}
-                onClick={() => setName(section.name)}
-              >
-                {section.icon}
-                <span className="max-w-full truncate">{section.name}</span>
-              </button>
-            ))}
-          </nav>
-          <section className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:px-6" aria-label={name}>
-            {sections.find((section) => section.name === name)?.body(call)}
-          </section>
-        </div>
+      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+        <nav className="flex shrink-0 gap-1 border-b p-2 sm:w-44 sm:flex-col sm:border-r sm:border-b-0 sm:p-3">
+          {sections.map((section) => (
+            <button
+              key={section.name}
+              type="button"
+              aria-current={section.name === name ? "page" : undefined}
+              className={cn(
+                "flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:flex-none sm:flex-row sm:gap-2.5 sm:px-2.5 sm:py-1.5 sm:text-sm [&_svg]:size-4 [&_svg]:shrink-0",
+                section.name === name ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/50",
+              )}
+              onClick={() => setName(section.name)}
+            >
+              {section.icon}
+              <span className="max-w-full truncate">{section.name}</span>
+            </button>
+          ))}
+        </nav>
+        <section className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:px-6" aria-label={name}>
+          {sections.find((section) => section.name === name)?.body(call)}
+        </section>
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -305,7 +276,7 @@ const THEMES: { value: Theme; label: string }[] = [
 ];
 
 function Appearance() {
-  const { theme, animations } = useSettings();
+  const { theme, animations, developer } = useSettings();
   return (
     <>
       <Row label="Theme">
@@ -316,6 +287,12 @@ function Appearance() {
         about="Always off when the system asks for less motion."
         checked={animations}
         onChange={(on) => choose({ animations: on })}
+      />
+      <Switch
+        label="Developer page"
+        about="Facts about the call, to send along when something goes wrong."
+        checked={developer}
+        onChange={(on) => choose({ developer: on })}
       />
     </>
   );
