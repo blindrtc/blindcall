@@ -1,7 +1,7 @@
 // One stay in a room as the screens see it: what the SDK's events add up to,
 // and what a person can do. It knows nothing of React.
 
-import { Call, type FrameStats, type Member, type Mode, Room, type RoomEvent, type Slot } from "blindrtc";
+import { Call, type FrameStats, type Member, type Mode, Room, type RoomEvent, type Slot } from "@blindrtc/sdk";
 
 import { capture, type Source } from "@/call/capture";
 import { play } from "@/call/sounds";

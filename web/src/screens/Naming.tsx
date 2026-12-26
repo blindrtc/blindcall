@@ -1,4 +1,4 @@
-import type { Mode } from "blindrtc";
+import type { Mode } from "@blindrtc/sdk";
 import { useState } from "react";
 
 import { enter, type Session } from "@/call/session";
