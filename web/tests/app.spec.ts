@@ -608,9 +608,9 @@ test("strong noise suppression takes a hiss away, and lets go of the microphone 
   const page = await open(browser, "Alice", appUrl, hissing);
   const dialog = await settings(page, "Audio");
   await expect.poll(() => hum(page)).toBeGreaterThan(20);
-  await dialog.getByRole("radio", { name: "Off" }).check({ force: true });
+  await dialog.getByText("Off", { exact: true }).click();
   await expect.poll(() => hum(page)).toBeGreaterThan(20);
-  await dialog.getByRole("radio", { name: "Strong" }).check({ force: true });
+  await dialog.getByText("Strong", { exact: true }).click();
   await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "ended", "live"]);
   // The level starts at nothing, before RNNoise has given anything back.
   await page.waitForTimeout(1500);
@@ -628,7 +628,7 @@ test("noise suppression that does not load leaves the browser's own", async ({ b
   const page = await open(browser, "Alice", appUrl, hissing);
   await page.evaluate(() => (AudioWorklet.prototype.addModule = () => Promise.reject(new Error("offline"))));
   const dialog = await settings(page, "Audio");
-  await dialog.getByRole("radio", { name: "Strong" }).check({ force: true });
+  await dialog.getByText("Strong", { exact: true }).click();
   await expect.poll(async () => (await microphones(page)).asked).toEqual([true, false, true]);
   await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "ended", "live"]);
   await expect(page.getByText("Strong noise suppression did not start")).toBeVisible();
@@ -641,7 +641,7 @@ test("noise suppression changes during a call, and a microphone that is unplugge
   await microphone.click();
   await expect(microphone).toHaveAttribute("aria-pressed", "true");
   const dialog = await settings(page, "Audio");
-  await dialog.getByRole("radio", { name: "Strong" }).check({ force: true });
+  await dialog.getByText("Strong", { exact: true }).click();
   await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "live"]);
   await closeSettings(dialog);
   await expect(microphone).toHaveAttribute("aria-pressed", "true");
@@ -664,7 +664,7 @@ test("someone can hear their own microphone until they close the settings", asyn
   const playing = () =>
     own.evaluate((audio: HTMLAudioElement) => !audio.paused && (audio.srcObject as MediaStream | null)?.active === true);
   await expect.poll(playing).toBe(true);
-  await dialog.getByRole("radio", { name: "Strong" }).check({ force: true });
+  await dialog.getByText("Strong", { exact: true }).click();
   await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "live"]);
   await expect.poll(playing).toBe(true);
   await closeSettings(dialog);

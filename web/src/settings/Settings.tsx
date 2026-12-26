@@ -172,7 +172,7 @@ function Choices<Value extends string>(props: {
         <label
           key={value}
           className={cn(
-            "flex-1 cursor-pointer rounded-md px-3 py-1.5 text-center has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+            "relative flex-1 cursor-pointer rounded-md px-3 py-1.5 text-center has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
             value === props.chosen ? "bg-background font-medium shadow-sm" : "text-muted-foreground",
           )}
         >
