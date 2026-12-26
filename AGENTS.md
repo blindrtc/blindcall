@@ -15,7 +15,12 @@ are in the `blindrtc` repository, beside this one.
 ## Commands, in `web`
 
 - `npm install`, `npm run dev`, `npm run check`
-- `npm test`: Chromium. On NixOS, inside `nix develop`
+- `npm test`: Chromium, against a server it builds from `blindrtc`. On NixOS,
+  inside `nix develop`
+- The images, until they are published, from the root and with the SDK built:
+  `docker build -t ghcr.io/blindrtc/blindrtc-server:0.1.0 ../blindrtc` and
+  `docker build -t ghcr.io/blindrtc/blindcall:0.1.0 --build-context
+  sdk=../blindrtc/web/sdk web`
 - The app uses the SDK as built: after changing it, `npm run build` in
   `blindrtc/web/sdk`, and `npm run wasm` there first if the core changed
 
