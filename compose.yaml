@@ -1,6 +1,6 @@
 services:
   blindcall:
-    image: ghcr.io/blindrtc/blindcall:0.1.4
+    image: ghcr.io/blindrtc/blindcall:0.1.5
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]
 
