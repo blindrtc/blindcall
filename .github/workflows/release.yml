@@ -27,6 +27,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The tag, the app and compose.yaml name the same version
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test "$(jq -r .version web/package.json)" = "$version"
+          grep -qF "$IMAGE:$version" compose.yaml
       - run: docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE" web
       - name: Publish it
         if: github.ref_type == 'tag'

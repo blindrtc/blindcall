@@ -6,6 +6,15 @@ const APP = 4174;
 /** A server that lets only who knows its password open a room. */
 export const closed = { port: 8149, password: "long enough to be one" };
 
+/** Cameras and microphones that are always there, without a prompt. */
+const launchOptions = {
+  args: [
+    "--use-fake-device-for-media-stream=device-count=2",
+    "--use-fake-ui-for-media-stream",
+    "--autoplay-policy=no-user-gesture-required",
+  ],
+};
+
 function server(port: number, media: string, password = "") {
   const settings = {
     BLINDRTC_LISTEN: `127.0.0.1:${port}`,
@@ -30,20 +39,9 @@ export default defineConfig({
   reporter: [["list"]],
   use: { baseURL: `http://127.0.0.1:${APP}/` },
   projects: [
-    {
-      name: "chromium",
-      use: {
-        ...devices["Desktop Chrome"],
-        // Cameras and microphones that are always there, without a prompt.
-        launchOptions: {
-          args: [
-            "--use-fake-device-for-media-stream=device-count=2",
-            "--use-fake-ui-for-media-stream",
-            "--autoplay-policy=no-user-gesture-required",
-          ],
-        },
-      },
-    },
+    { name: "chromium", use: { ...devices["Desktop Chrome"], launchOptions } },
+    // The one people have, which is ahead of Playwright's own.
+    { name: "chrome", use: { ...devices["Desktop Chrome"], launchOptions, channel: "chrome" } },
   ],
   webServer: [
     server(SERVER, `127.0.0.1:${MEDIA}`),

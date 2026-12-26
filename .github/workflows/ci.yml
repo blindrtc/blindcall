@@ -38,3 +38,5 @@ jobs:
       - run: npm run check
       - run: npx playwright install --with-deps chromium
       - run: npm test
+      # Already on the machine, as people have it today.
+      - run: google-chrome --version && npm run test:chrome
