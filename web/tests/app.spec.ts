@@ -2,6 +2,8 @@
 
 import { type Browser, type Locator, type Page, expect, test } from "@playwright/test";
 
+import { closed } from "../playwright.config";
+
 const appUrl = "/";
 
 async function open(browser: Browser, name: string, url: string, ...before: (() => void)[]): Promise<Page> {
@@ -251,6 +253,48 @@ test("whoever knocks without reaching the server does not read that an admin was
 
   await bob.evaluate("findServer()");
   await expect(bob.getByText("Waiting to be let in")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a server with a password asks for it to open a room, and not to join", async ({ browser }) => {
+  const toClosed = `{
+    const Open = WebSocket;
+    window.WebSocket = class extends Open {
+      constructor(url) {
+        const other = new URL(url);
+        other.port = "${closed.port}";
+        super(other);
+      }
+    };
+  }`;
+  const start = async (name: string, url: string) => {
+    const page = await (await browser.newContext()).newPage();
+    await page.addInitScript(toClosed);
+    await page.goto(url);
+    await page.getByLabel("Your name").fill(name);
+    return page;
+  };
+  const alice = await start("Alice", appUrl);
+  await alice.getByText("Through the server", { exact: true }).click();
+  await expect(alice.getByLabel("Server password")).toHaveCount(0);
+  await alice.getByRole("button", { name: "Open the room" }).click();
+  await expect(alice.getByRole("alert")).toHaveText("This server asks for a password to open a room.");
+  await expect(alice.getByLabel("Your name")).toHaveValue("Alice");
+
+  await alice.getByLabel("Server password").fill("a wrong password");
+  await alice.getByRole("button", { name: "Open the room" }).click();
+  await expect(alice.getByRole("alert")).toHaveText("That is not the server's password.");
+
+  await alice.getByLabel("Server password").fill(closed.password);
+  await alice.getByRole("button", { name: "Open the room" }).click();
+  await expect(tile(alice, "Alice (you)")).toBeVisible();
+
+  await alice.reload();
+  await expect(tile(alice, "Alice (you)")).toBeVisible();
+
+  const bob = await start("Bob", alice.url());
+  await expect(bob.getByLabel("Server password")).toHaveCount(0);
+  await bob.getByRole("button", { name: "Ask to join" }).click();
+  await expect(alice.getByRole("group", { name: "Bob wants to join" })).toBeVisible();
 });
 
 test("whoever waits can give up, with or without the server", async ({ browser }) => {

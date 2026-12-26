@@ -11,11 +11,12 @@ export function App({ restored }: { restored: Session | undefined }) {
   if (session === undefined) {
     return <Naming link={location.hash.slice(1)} onSession={setSession} />;
   }
-  return <Call session={session} />;
+  return <Call session={session} onSession={setSession} />;
 }
 
-function Call({ session }: { session: Session }) {
+function Call({ session, onSession }: { session: Session; onSession: (session: Session) => void }) {
   const view = useSyncExternalStore(session.subscribe, session.view);
+  if (view.ended === "denied") return <Naming link="" refused={session.opening} onSession={onSession} />;
   if (view.ended !== undefined) return <Over reason={view.ended} />;
   if (view.me === undefined) return <Knocking session={session} connected={view.connected} />;
   return <InCall session={session} view={view} />;

@@ -11,6 +11,14 @@ const server: string = import.meta.env.VITE_BLINDRTC_SERVER ?? "ws://127.0.0.1:8
 export type EndReason = Extract<RoomEvent, { type: "ended" }>["reason"];
 export type Knock = Omit<Extract<RoomEvent, { type: "knock" }>, "type">;
 
+/** What a person opens a room with. */
+export interface Opening {
+  name: string;
+  mode: Mode;
+  /** The server's, which may ask for none. */
+  password: string;
+}
+
 export interface Line {
   id: number;
   from: string;
@@ -61,7 +69,7 @@ export class Session {
   /** The leaves of those who share a screen. */
   private readonly sharing = new Set<number>();
   /** What the browser is being asked for. */
-  private readonly opening = new Set<Source>();
+  private readonly asking = new Set<Source>();
   /** One at a time, so that the last device chosen is the one that stays. */
   private renewing = Promise.resolve();
 
@@ -69,6 +77,8 @@ export class Session {
     private readonly room: Room,
     /** Whether it was in the room before the page reloaded. */
     readonly returning: boolean,
+    /** If it opens the room. */
+    readonly opening?: Opening,
   ) {
     this.call = new Call(room);
     room.onEvent((event) => this.onEvent(event));
@@ -137,7 +147,7 @@ export class Session {
 
   /** Rejects as `capture` does. */
   async toggle(source: Source): Promise<void> {
-    if (this.opening.has(source)) return;
+    if (this.asking.has(source)) return;
     await (this.current.own[source] === undefined ? this.start(source) : this.stop(source));
   }
 
@@ -163,7 +173,7 @@ export class Session {
   }
 
   private async start(source: Source): Promise<void> {
-    this.opening.add(source);
+    this.asking.add(source);
     try {
       const tracks = (await capture(source)).getTracks();
       if (this.current.ended !== undefined) {
@@ -177,7 +187,7 @@ export class Session {
         await this.send(slot, track);
       }
     } finally {
-      this.opening.delete(source);
+      this.asking.delete(source);
     }
   }
 
@@ -228,6 +238,8 @@ export class Session {
         for (const track of Object.values(this.current.own)) track?.stop();
         this.call.close();
         if (this.current.me !== undefined) play("end");
+        // There is no room at this link.
+        if (event.reason === "denied") history.replaceState(null, "", location.pathname + location.search);
         this.change({ ended: event.reason, own: {}, tracks: new Map() });
         break;
     }
@@ -258,10 +270,14 @@ export class Session {
   }
 }
 
-/** Opens a room of one's own, or knocks at the one `link` names. */
-export async function enter(name: string, link: string, mode: Mode): Promise<Session> {
-  const room = link === "" ? Room.create({ server, name, mode }) : Room.join({ server, link, name });
-  return new Session(await room, false);
+/** Ends with `denied` if the server asks for another password. */
+export async function open(opening: Opening): Promise<Session> {
+  return new Session(await Room.create({ server, ...opening }), false, opening);
+}
+
+/** Knocks at the room `link` names. */
+export async function knock(name: string, link: string): Promise<Session> {
+  return new Session(await Room.join({ server, link, name }), false);
 }
 
 /** Comes back after a reload, if this tab was in the room. */

@@ -3,7 +3,10 @@ import { Button } from "@/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/card";
 import { Door } from "@/screens/Door";
 
-const REASONS: Record<EndReason, string> = {
+/** Whoever is `denied` a room is asked for the password instead. */
+type Reason = Exclude<EndReason, "denied">;
+
+const REASONS: Record<Reason, string> = {
   left: "You left the call.",
   removed: "An admin removed you from the room.",
   replaced: "You are in this room in another tab.",
@@ -12,7 +15,7 @@ const REASONS: Record<EndReason, string> = {
   full: "The room is full.",
 };
 
-export function Over({ reason }: { reason: EndReason }) {
+export function Over({ reason }: { reason: Reason }) {
   const startAnew = () => {
     history.replaceState(null, "", location.pathname);
     location.reload();

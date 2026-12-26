@@ -1,7 +1,7 @@
 import type { Mode } from "@blindrtc/sdk";
 import { useState } from "react";
 
-import { enter, type Session } from "@/call/session";
+import { knock, open, type Opening, type Session } from "@/call/session";
 import { Button } from "@/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/card";
 import { Input } from "@/components/input";
@@ -13,18 +13,33 @@ const MODES: { mode: Mode; title: string; about: string }[] = [
   { mode: "sfu", title: "Through the server", about: "Up to 100 people. The server cannot see or hear." },
 ];
 
-export function Naming({ link, onSession }: { link: string; onSession: (session: Session) => void }) {
-  const [name, setName] = useState("");
-  const [mode, setMode] = useState<Mode>("p2p");
+interface Props {
+  link: string;
+  /** What the server just refused to open a room with. */
+  refused?: Opening | undefined;
+  onSession: (session: Session) => void;
+}
+
+function whyRefused(refused: Opening | undefined): string {
+  if (refused === undefined) return "";
+  return refused.password === ""
+    ? "This server asks for a password to open a room."
+    : "That is not the server's password.";
+}
+
+export function Naming({ link, refused, onSession }: Props) {
+  const [name, setName] = useState(refused?.name ?? "");
+  const [mode, setMode] = useState<Mode>(refused?.mode ?? "p2p");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState(whyRefused(refused));
   const invited = link !== "";
 
   const go = async () => {
     setBusy(true);
     setProblem("");
     try {
-      onSession(await enter(name.trim(), link, mode));
+      onSession(await (invited ? knock(name.trim(), link) : open({ name: name.trim(), mode, password })));
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
       setBusy(false);
@@ -50,7 +65,7 @@ export function Naming({ link, onSession }: { link: string; onSession: (session:
               }}
             >
               <Input
-                autoFocus
+                autoFocus={refused === undefined}
                 required
                 maxLength={64}
                 autoComplete="nickname"
@@ -82,6 +97,18 @@ export function Naming({ link, onSession }: { link: string; onSession: (session:
                     </label>
                   ))}
                 </fieldset>
+              )}
+              {refused === undefined ? null : (
+                <Input
+                  autoFocus
+                  required
+                  type="password"
+                  autoComplete="current-password"
+                  aria-label="Server password"
+                  placeholder="Server password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
               )}
               {problem === "" ? null : (
                 <p role="alert" className="text-sm text-destructive">

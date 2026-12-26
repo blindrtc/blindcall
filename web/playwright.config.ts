@@ -3,6 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 const SERVER = 8147;
 const MEDIA = 8148;
 const APP = 4174;
+/** A server that lets only who knows its password open a room. */
+export const closed = { port: 8149, password: "long enough to be one" };
 
 export default defineConfig({
   testDir: "tests",
@@ -35,6 +37,18 @@ export default defineConfig({
         BLINDRTC_MEDIA_ADDRESS: `127.0.0.1:${MEDIA}`,
       },
       port: SERVER,
+      reuseExistingServer: false,
+      timeout: 300_000,
+    },
+    {
+      command: "cargo run -q -p blindrtc-server",
+      cwd: "../../blindrtc",
+      env: {
+        BLINDRTC_LISTEN: `127.0.0.1:${closed.port}`,
+        BLINDRTC_MEDIA_ADDRESS: "127.0.0.1:0",
+        BLINDRTC_CREATE_PASSWORD: closed.password,
+      },
+      port: closed.port,
       reuseExistingServer: false,
       timeout: 300_000,
     },
