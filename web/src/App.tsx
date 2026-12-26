@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 
 import type { Session } from "@/call/session";
+import { Broken } from "@/screens/Broken";
 import { InCall } from "@/screens/InCall";
 import { Knocking } from "@/screens/Knocking";
 import { Naming } from "@/screens/Naming";
@@ -19,5 +20,9 @@ function Call({ session, onSession }: { session: Session; onSession: (session: S
   if (view.ended === "denied") return <Naming link="" refused={session.opening} onSession={onSession} />;
   if (view.ended !== undefined) return <Over reason={view.ended} />;
   if (view.me === undefined) return <Knocking session={session} connected={view.connected} />;
-  return <InCall session={session} view={view} />;
+  return (
+    <Broken onBroken={() => void session.hush()}>
+      <InCall session={session} view={view} />
+    </Broken>
+  );
 }

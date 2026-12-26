@@ -171,6 +171,11 @@ export class Session {
     return renewed;
   }
 
+  /** Sends nothing more, until someone turns it on again. */
+  async hush(): Promise<void> {
+    await Promise.all((["camera", "mic", "screen"] as const).map((source) => this.stop(source)));
+  }
+
   frames(): Promise<FrameStats> {
     return this.call.stats();
   }

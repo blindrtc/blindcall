@@ -96,6 +96,30 @@ test("the call goes on when a message comes and the chat closes, in a browser wh
   await expect(tile(bob, "Alice")).toBeVisible();
 });
 
+test("a screen that breaks says so, stops the camera and leads back to the call", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  await bob.getByRole("button", { name: "Camera", exact: true }).click();
+  await bob.getByRole("button", { name: "Microphone", exact: true }).click();
+  await sees(alice, "Bob");
+  const microphoneOff = tile(alice, "Bob").getByRole("img", { name: "Microphone off" });
+  await expect(microphoneOff).toHaveCount(0);
+
+  await bob.evaluate(() => {
+    Element.prototype.scrollIntoView = () => {
+      throw new Error("broken");
+    };
+  });
+  await bob.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(bob.getByText("Something broke")).toBeVisible();
+  await expect(microphoneOff).toBeVisible();
+  await expect(tile(alice, "Bob").getByText("B", { exact: true })).toBeVisible();
+
+  await bob.getByRole("button", { name: "Back to the call" }).click();
+  await expect(tile(bob, "Bob (you)")).toBeVisible();
+  await expect(tile(bob, "Alice")).toBeVisible();
+});
+
 test("everyone reads the same safety code, and an admin can remove someone", async ({ browser }) => {
   const alice = await openRoom(browser, "Alice", "Direct");
   const bob = await letIn(browser, alice, "Bob");
