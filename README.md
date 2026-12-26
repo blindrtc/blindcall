@@ -5,6 +5,8 @@ end-to-end encrypted with [blindrtc](https://github.com/blindrtc/blindrtc). A
 room is a link. Whoever opened it lets people in, and nothing is kept once
 everyone has left.
 
+![Three views of a call: a shared screen, the people with their safety code, and the chat](docs/assets/preview.png)
+
 ## Status
 
 Version 0.1, for trying out. **Nothing has been audited: do not rely on it for
