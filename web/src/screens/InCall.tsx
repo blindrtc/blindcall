@@ -1,0 +1,232 @@
+import { Check, Link2, MessageSquare, Mic, MicOff, MonitorUp, PhoneOff, Users, Video, VideoOff, WifiOff, X } from "lucide-react";
+import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+
+import { canShareScreen, problemOf, type Source } from "@/call/capture";
+import { type Session, trackKey, type View } from "@/call/session";
+import { useSpeaking } from "@/call/useSpeaking";
+import { Button } from "@/components/button";
+import { Chat } from "@/screens/Chat";
+import { Knocks } from "@/screens/Knocks";
+import { People } from "@/screens/People";
+import { Since } from "@/screens/Since";
+import { Stage } from "@/screens/Stage";
+import { Tile } from "@/screens/Tile";
+import { Wordmark } from "@/screens/Wordmark";
+import { SettingsButton } from "@/settings/Settings";
+
+type Panel = "chat" | "people";
+
+export function InCall({ session, view }: { session: Session; view: View }) {
+  const [panel, setPanel] = useState<Panel>();
+  const [spotlit, setSpotlit] = useState<string | null>(null);
+  const [silenced, setSilenced] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [read, setRead] = useState(0);
+  const unread = view.chat.length - read;
+  const onSilenced = useCallback(() => setSilenced(true), []);
+
+  useEffect(() => {
+    if (panel === "chat") setRead(view.chat.length);
+  }, [panel, view.chat.length]);
+
+  const others = view.members.filter((member) => member.leaf !== view.me?.leaf);
+  const speaking = useSpeaking([
+    { key: "me", track: view.own.mic },
+    ...others.map(({ leaf }) => ({ key: trackKey(leaf, "camera"), track: view.tracks.get(trackKey(leaf, "mic")) })),
+  ]);
+
+  const toggle = (source: Source) => {
+    session.toggle(source).catch((error: unknown) => {
+      // Whoever closes the browser's list of screens meant to.
+      if (source === "screen" && error instanceof Error && error.name === "NotAllowedError") return;
+      const { title, description } = problemOf(source, error);
+      toast.error(title, { description });
+    });
+  };
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("The link was not copied", { description: "Copy it from the address bar." });
+    }
+  };
+  const playAll = () => {
+    for (const video of document.querySelectorAll("video")) void video.play().catch(() => undefined);
+    setSilenced(false);
+  };
+
+  const spotlight = (key: string) => ({
+    spotlit: spotlit === key,
+    onSpotlight: () => setSpotlit((was) => (was === key ? null : key)),
+    onSilenced,
+  });
+  const tiles: ReactElement[] = [
+    <Tile
+      key="me"
+      name={`${view.me?.name} (you)`}
+      picture={view.own.camera}
+      muted={view.own.mic === undefined}
+      speaking={speaking.has("me")}
+      {...spotlight("me")}
+    />,
+  ];
+  if (view.own.screen) {
+    tiles.push(<Tile key="screen" name="Your screen" picture={view.own.screen} whole {...spotlight("screen")} />);
+  }
+  const screens: string[] = [];
+  for (const { leaf, name } of others) {
+    const camera = trackKey(leaf, "camera");
+    const screen = trackKey(leaf, "screen");
+    const mic = view.tracks.get(trackKey(leaf, "mic"));
+    tiles.push(
+      <Tile
+        key={camera}
+        name={name}
+        picture={view.tracks.get(camera)}
+        sound={mic}
+        muted={mic === undefined}
+        speaking={speaking.has(camera)}
+        {...spotlight(camera)}
+      />,
+    );
+    if (view.tracks.has(screen)) {
+      screens.push(screen);
+      tiles.push(
+        <Tile
+          key={screen}
+          name={`${name}'s screen`}
+          picture={view.tracks.get(screen)}
+          sound={view.tracks.get(trackKey(leaf, "screen_audio"))}
+          whole
+          {...spotlight(screen)}
+        />,
+      );
+    }
+  }
+
+  // A screen that someone starts to share is what the room looks at, unless
+  // something else is enlarged already.
+  const before = useRef<string[]>([]);
+  const keys = tiles.map((tile) => tile.key).join(" ");
+  useEffect(() => {
+    const started = screens.find((screen) => !before.current.includes(screen));
+    before.current = screens;
+    setSpotlit((was) => (was !== null && keys.split(" ").includes(was) ? was : (started ?? null)));
+  }, [keys]);
+
+  const panelButton = (which: Panel, label: string, icon: ReactElement, count: number) => (
+    <Button
+      className="relative"
+      variant={panel === which ? "default" : "secondary"}
+      size="icon"
+      aria-label={label}
+      aria-pressed={panel === which}
+      onClick={() => setPanel(panel === which ? undefined : which)}
+    >
+      {icon}
+      {count > 0 ? (
+        <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] text-primary-foreground ring-2 ring-background">
+          {count}
+        </span>
+      ) : null}
+    </Button>
+  );
+
+  return (
+    <div className="flex h-dvh overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <Wordmark />
+            <Since started={view.since} />
+            <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+              {session.mode === "p2p" ? "Direct" : "Through the server"}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button variant="secondary" size="icon" aria-label={copied ? "Link copied" : "Copy the room's link"} onClick={copyLink}>
+              {copied ? <Check /> : <Link2 />}
+            </Button>
+            {panelButton("people", "People", <Users />, 0)}
+            {panelButton("chat", "Chat", <MessageSquare />, panel === "chat" ? 0 : unread)}
+            <SettingsButton call={{ session, view }} />
+          </div>
+        </header>
+
+        <main className="relative flex min-h-0 flex-1 flex-col">
+          <Stage spotlit={spotlit} tiles={tiles} />
+          <Knocks session={session} knocks={view.knocks} />
+          <div className="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2">
+            <div role="status">
+              {view.connected ? null : (
+                <p className="flex items-center gap-2 rounded-full border bg-popover px-4 py-2 text-sm whitespace-nowrap text-popover-foreground shadow-lg">
+                  <WifiOff className="size-4 animate-pulse text-destructive" />
+                  Connection lost. Reconnecting…
+                </p>
+              )}
+            </div>
+            {silenced ? (
+              <Button className="shadow-lg" size="lg" onClick={playAll}>
+                Turn the sound on
+              </Button>
+            ) : null}
+          </div>
+        </main>
+
+        <footer className="flex shrink-0 items-center justify-center gap-2 border-t px-4 py-3">
+          <Button
+            variant={view.own.mic ? "default" : "secondary"}
+            size="icon-lg"
+            aria-label="Microphone"
+            aria-pressed={view.own.mic !== undefined}
+            onClick={() => toggle("mic")}
+          >
+            {view.own.mic ? <Mic /> : <MicOff />}
+          </Button>
+          <Button
+            variant={view.own.camera ? "default" : "secondary"}
+            size="icon-lg"
+            aria-label="Camera"
+            aria-pressed={view.own.camera !== undefined}
+            onClick={() => toggle("camera")}
+          >
+            {view.own.camera ? <Video /> : <VideoOff />}
+          </Button>
+          {canShareScreen ? (
+            <Button
+              variant={view.own.screen ? "default" : "secondary"}
+              size="icon-lg"
+              aria-label="Share screen"
+              aria-pressed={view.own.screen !== undefined}
+              onClick={() => toggle("screen")}
+            >
+              <MonitorUp />
+            </Button>
+          ) : null}
+          <Button variant="destructive" size="icon-lg" aria-label="Leave" onClick={() => session.leave()}>
+            <PhoneOff />
+          </Button>
+        </footer>
+      </div>
+
+      {panel === undefined ? null : (
+        <aside className="fixed inset-0 z-20 flex flex-col bg-background md:static md:w-80 md:border-l">
+          <div className="flex h-14 shrink-0 items-center justify-between border-b px-4">
+            <h2 className="text-sm font-medium">{panel === "chat" ? "Chat" : "People"}</h2>
+            <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setPanel(undefined)}>
+              <X />
+            </Button>
+          </div>
+          {panel === "chat" ? (
+            <Chat lines={view.chat} onSay={(text) => session.say(text)} />
+          ) : (
+            <People session={session} view={view} />
+          )}
+        </aside>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,532 @@
+// The app, used as a person would: by what is written on it.
+
+import { type Browser, type Page, expect, test } from "@playwright/test";
+
+const appUrl = "/";
+
+async function open(browser: Browser, name: string, url: string, before?: () => void): Promise<Page> {
+  const context = await browser.newContext();
+  if (before !== undefined) await context.addInitScript(before);
+  const page = await context.newPage();
+  page.on("pageerror", (error) => console.log(`[${name}] ${error.message}`));
+  await page.goto(url);
+  await page.getByLabel("Your name").fill(name);
+  return page;
+}
+
+async function openRoom(browser: Browser, name: string, how: "Direct" | "Through the server"): Promise<Page> {
+  const page = await open(browser, name, appUrl);
+  await page.getByText(how, { exact: true }).click();
+  await page.getByRole("button", { name: "Open the room" }).click();
+  await expect(tile(page, `${name} (you)`)).toBeVisible();
+  return page;
+}
+
+async function letIn(browser: Browser, admin: Page, name: string, before?: () => void): Promise<Page> {
+  const page = await open(browser, name, admin.url(), before);
+  await page.getByRole("button", { name: "Ask to join" }).click();
+  await expect(page.getByText("Waiting to be let in")).toBeVisible();
+  await admin
+    .getByRole("alertdialog", { name: `${name} wants to join` })
+    .getByRole("button", { name: "Let them in" })
+    .click();
+  await expect(tile(page, `${name} (you)`)).toBeVisible();
+  return page;
+}
+
+function tile(page: Page, name: string) {
+  return page.getByRole("figure", { name, exact: true });
+}
+
+async function sees(page: Page, name: string): Promise<void> {
+  const width = () => tile(page, name).locator("video").evaluate((video: HTMLVideoElement) => video.videoWidth);
+  await expect.poll(width, { timeout: 20_000 }).toBeGreaterThan(0);
+}
+
+for (const how of ["Direct", "Through the server"] as const) {
+  test(`two people see each other and chat: ${how}`, async ({ browser }) => {
+    const alice = await openRoom(browser, "Alice", how);
+    const bob = await letIn(browser, alice, "Bob");
+    for (const page of [alice, bob]) {
+      await page.getByRole("button", { name: "Camera", exact: true }).click();
+      await page.getByRole("button", { name: "Microphone", exact: true }).click();
+    }
+    await sees(alice, "Bob");
+    await sees(bob, "Alice");
+    await expect(tile(alice, "Bob").getByRole("img", { name: "Microphone off" })).toHaveCount(0);
+
+    await bob.getByRole("button", { name: "Microphone", exact: true }).click();
+    await expect(tile(alice, "Bob").getByRole("img", { name: "Microphone off" })).toBeVisible();
+
+    await bob.getByRole("button", { name: "Chat", exact: true }).click();
+    await bob.getByLabel("Message", { exact: true }).fill("see https://example.org/a");
+    await bob.keyboard.press("Enter");
+    await alice.getByRole("button", { name: "Chat", exact: true }).click();
+    const messages = alice.getByRole("list", { name: "Messages" });
+    await expect(messages).toContainText("Bob");
+    await expect(messages.getByRole("link")).toHaveAttribute("href", "https://example.org/a");
+  });
+}
+
+test("everyone reads the same safety code, and an admin can remove someone", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  for (const page of [alice, bob]) {
+    await page.getByRole("button", { name: "People", exact: true }).click();
+  }
+  const code = await alice.getByTestId("safety-code").textContent();
+  expect(code).toMatch(/^\d{5}( \d{5}){5}$/);
+  await expect(bob.getByTestId("safety-code")).toHaveText(code ?? "");
+  await expect(bob.getByRole("button", { name: "Remove" })).toHaveCount(0);
+
+  await alice.getByRole("button", { name: "Remove" }).click();
+  await expect(bob.getByText("An admin removed you from the room.")).toBeVisible();
+  await expect(tile(alice, "Bob")).toHaveCount(0);
+});
+
+test("whoever stops waiting is no longer asked about", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await open(browser, "Bob", alice.url());
+  await bob.getByRole("button", { name: "Ask to join" }).click();
+  const card = alice.getByRole("alertdialog", { name: "Bob wants to join" });
+  await expect(card).toBeVisible();
+  await bob.close();
+  await expect(card).toHaveCount(0);
+});
+
+test("a page that reloads comes back without knocking", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Through the server");
+  const bob = await letIn(browser, alice, "Bob");
+  await bob.reload();
+  await expect(tile(bob, "Bob (you)")).toBeVisible({ timeout: 20_000 });
+  await expect(tile(bob, "Alice")).toBeVisible();
+  await expect(alice.getByRole("alertdialog")).toHaveCount(0);
+});
+
+test("the link works on after whoever made the room has left, also after a reload", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Through the server");
+  const bob = await letIn(browser, alice, "Bob");
+  const link = alice.url();
+  await alice.getByRole("button", { name: "People", exact: true }).click();
+  await alice.getByRole("button", { name: "Make admin" }).click();
+  await expect(alice.getByRole("button", { name: "Take admin away" })).toBeVisible();
+  await alice.getByRole("button", { name: "Leave" }).click();
+  await expect(tile(bob, "Alice")).toHaveCount(0);
+
+  const carol = await letIn(browser, bob, "Carol");
+  expect(carol.url()).toBe(link);
+  await carol.getByRole("button", { name: "Leave" }).click();
+  await expect(tile(bob, "Carol")).toHaveCount(0);
+
+  // Alone, so the room closes behind him and he opens it again.
+  await bob.reload();
+  await expect(tile(bob, "Bob (you)")).toBeVisible({ timeout: 20_000 });
+  expect(bob.url()).toBe(link);
+  await letIn(browser, bob, "Dave");
+});
+
+test("a shared screen is enlarged for the others, who can hide everyone else and still hear them", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Through the server");
+  const bob = await letIn(browser, alice, "Bob");
+  await alice.getByRole("button", { name: "Microphone", exact: true }).click();
+  const share = alice.getByRole("button", { name: "Share screen", exact: true });
+  await share.click();
+  await expect(share).toHaveAttribute("aria-pressed", "true");
+  await expect(tile(alice, "Your screen")).toBeVisible();
+
+  await expect(bob.getByTestId("spotlight").getByRole("figure", { name: "Alice's screen" })).toBeVisible();
+  await sees(bob, "Alice's screen");
+  await expect(tile(bob, "Alice").getByRole("img", { name: "Microphone off" })).toHaveCount(0);
+
+  const width = async () => (await tile(bob, "Alice's screen").boundingBox())?.width ?? 0;
+  const before = await width();
+  await bob.getByRole("button", { name: "Hide the others" }).click();
+  await expect(tile(bob, "Alice")).toBeHidden();
+  await expect.poll(width).toBeGreaterThan(before);
+  const playing = () =>
+    bob.locator('figure[aria-label="Alice"] video').evaluate((video: HTMLVideoElement) => {
+      const sound = (video.srcObject as MediaStream).getAudioTracks();
+      return sound.length === 1 && !video.paused && !video.muted;
+    });
+  expect(await playing()).toBe(true);
+  await bob.getByRole("button", { name: "Show the others" }).click();
+  await expect(tile(bob, "Alice")).toBeVisible();
+
+  await share.click();
+  await expect(tile(bob, "Alice's screen")).toHaveCount(0);
+  await expect(bob.getByTestId("grid")).toBeVisible();
+  await expect(tile(alice, "Your screen")).toHaveCount(0);
+});
+
+test("a screen that the browser stops sharing is gone for everyone", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  const share = alice.getByRole("button", { name: "Share screen", exact: true });
+  await share.click();
+  await sees(bob, "Alice's screen");
+  await tile(alice, "Your screen").locator("video").evaluate((video: HTMLVideoElement) => {
+    // What the browser's own "Stop sharing" does.
+    const [track] = (video.srcObject as MediaStream).getVideoTracks();
+    track?.stop();
+    track?.dispatchEvent(new Event("ended"));
+  });
+  await expect(share).toHaveAttribute("aria-pressed", "false");
+  await expect(tile(bob, "Alice's screen")).toHaveCount(0);
+});
+
+test("where a page cannot capture the screen there is no button for it", async ({ browser }) => {
+  const page = await open(browser, "Alice", appUrl, () => {
+    delete (MediaDevices.prototype as Partial<MediaDevices>).getDisplayMedia;
+  });
+  await page.getByRole("button", { name: "Open the room" }).click();
+  await expect(page.getByRole("button", { name: "Camera", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Share screen" })).toHaveCount(0);
+});
+
+/** Lets a test take the server away from the page and give it back. */
+function breakable(): void {
+  const page = globalThis as unknown as { loseServer(): void; findServer(): void } & typeof globalThis;
+  let lost = false;
+  let latest: WebSocket | undefined;
+  page.WebSocket = class extends WebSocket {
+    constructor(url: string | URL) {
+      super(lost ? "ws://127.0.0.1:65000/" : url);
+      latest = this;
+    }
+  };
+  // Not `close`, by which the server would know that the client meant it.
+  page.loseServer = () => {
+    lost = true;
+    latest?.onclose?.(new CloseEvent("close"));
+  };
+  page.findServer = () => {
+    lost = false;
+  };
+}
+
+test("whoever loses the server reads so until it is back, and stays in the call", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Through the server");
+  const bob = await letIn(browser, alice, "Bob", breakable);
+  const lost = bob.getByRole("status").getByText("Reconnecting");
+  await expect(lost).toHaveCount(0);
+
+  await bob.evaluate("loseServer()");
+  await expect(lost).toBeVisible();
+  await expect(tile(bob, "Alice")).toBeVisible();
+
+  await bob.evaluate("findServer()");
+  await expect(lost).toHaveCount(0, { timeout: 15_000 });
+  await alice.getByRole("button", { name: "Chat", exact: true }).click();
+  await alice.getByLabel("Message", { exact: true }).fill("still there?");
+  await alice.keyboard.press("Enter");
+  await bob.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(bob.getByRole("list", { name: "Messages" })).toContainText("still there?");
+});
+
+test("whoever knocks without reaching the server does not read that an admin was asked", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await open(browser, "Bob", alice.url(), breakable);
+  await bob.evaluate("loseServer()");
+  await bob.getByRole("button", { name: "Ask to join" }).click();
+  await expect(bob.getByText("Connecting to the server")).toBeVisible();
+  await expect(bob.getByText("Waiting to be let in")).toHaveCount(0);
+
+  await bob.evaluate("findServer()");
+  await expect(bob.getByText("Waiting to be let in")).toBeVisible({ timeout: 15_000 });
+});
+
+test("leaving ends the call and stops the camera", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  await alice.getByRole("button", { name: "Camera", exact: true }).click();
+  const video = tile(alice, "Alice (you)").locator("video");
+  await sees(alice, "Alice (you)");
+  const track = await video.evaluateHandle((element: HTMLVideoElement) => (element.srcObject as MediaStream).getTracks()[0]);
+  await alice.getByRole("button", { name: "Leave" }).click();
+  await expect(alice.getByText("You left the call.")).toBeVisible();
+  expect(await track.evaluate((ended) => ended?.readyState)).toBe("ended");
+});
+
+test("a link that is not one says so", async ({ browser }) => {
+  const page = await open(browser, "Eve", `${appUrl}#nonsense`);
+  await page.getByRole("button", { name: "Ask to join" }).click();
+  await expect(page.getByRole("alert")).not.toBeEmpty();
+});
+
+async function settings(page: Page, section: string) {
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  if (!(await dialog.isVisible())) await page.getByRole("button", { name: "Settings" }).click();
+  await dialog.getByRole("button", { name: section, exact: true }).click();
+  return dialog;
+}
+
+test("the theme is the system's until someone picks one, which a reload keeps", async ({ browser }) => {
+  const page = await open(browser, "Alice", appUrl);
+  const dark = () =>
+    page.evaluate(() => {
+      const context = document.createElement("canvas").getContext("2d");
+      if (context === null) throw new Error("no canvas");
+      context.fillStyle = getComputedStyle(document.body).backgroundColor;
+      context.fillRect(0, 0, 1, 1);
+      return (context.getImageData(0, 0, 1, 1).data[0] ?? 255) < 128;
+    });
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(await dark()).toBe(false);
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await dark()).toBe(true);
+
+  await (await settings(page, "Theme")).getByText("Light", { exact: true }).click();
+  expect(await dark()).toBe(false);
+  await page.reload();
+  expect(await dark()).toBe(false);
+  await (await settings(page, "Theme")).getByText("Dark", { exact: true }).click();
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(await dark()).toBe(true);
+  await (await settings(page, "Theme")).getByText("System", { exact: true }).click();
+  expect(await dark()).toBe(false);
+});
+
+test("another camera takes over during the call, and is the one used next time", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  const camera = alice.getByRole("button", { name: "Camera", exact: true });
+  const inUse = () =>
+    alice
+      .locator('figure[aria-label="Alice (you)"] video')
+      .evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).getVideoTracks()[0]?.label);
+  await camera.click();
+  await sees(bob, "Alice");
+  expect(await inUse()).toBe("fake_device_0");
+
+  const dialog = await settings(alice, "Video");
+  await dialog.getByLabel("Camera").selectOption({ label: "fake_device_1" });
+  await expect.poll(inUse).toBe("fake_device_1");
+  await alice.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(camera).toHaveAttribute("aria-pressed", "true");
+  await sees(bob, "Alice");
+
+  await camera.click();
+  await expect(camera).toHaveAttribute("aria-pressed", "false");
+  await camera.click();
+  await expect.poll(inUse).toBe("fake_device_1");
+});
+
+test("a chosen camera that is gone leaves the browser's own choice", async ({ browser }) => {
+  const alice = await open(browser, "Alice", appUrl, () => {
+    localStorage.setItem("blindcall.settings", JSON.stringify({ camera: "unplugged" }));
+  });
+  await alice.getByRole("button", { name: "Open the room" }).click();
+  await alice.getByRole("button", { name: "Camera", exact: true }).click();
+  await sees(alice, "Alice (you)");
+});
+
+test("settings show that the microphone hears, and let go of it when they close", async ({ browser }) => {
+  const page = await open(browser, "Alice", appUrl, () => {
+    const opened: MediaStreamTrack[] = [];
+    Object.assign(globalThis, { opened });
+    const original = MediaDevices.prototype.getUserMedia;
+    MediaDevices.prototype.getUserMedia = async function (wanted) {
+      const stream = await original.call(this, wanted);
+      opened.push(...stream.getTracks());
+      return stream;
+    };
+  });
+  const dialog = await settings(page, "Audio");
+  // Chromium's microphone only beeps, for a moment each second.
+  await dialog.getByRole("meter", { name: "Input level" }).evaluate(
+    (meter) =>
+      new Promise<void>((resolve) => {
+        const look = () => (Number(meter.getAttribute("aria-valuenow")) > 0 ? resolve() : requestAnimationFrame(look));
+        look();
+      }),
+  );
+  await settings(page, "Video");
+  await expect
+    .poll(() => dialog.locator("video").evaluate((video: HTMLVideoElement) => video.videoWidth))
+    .toBeGreaterThan(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  const states = () =>
+    page.evaluate(() =>
+      (globalThis as unknown as { opened: MediaStreamTrack[] }).opened.map((track) => track.readyState),
+    );
+  await expect.poll(states).toEqual(["ended", "ended"]);
+});
+
+test("the developer page counts the frames of the call", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  await bob.getByRole("button", { name: "Camera", exact: true }).click();
+  await sees(alice, "Bob");
+  const dialog = await settings(alice, "Developer");
+  const frames = async () => Number(await dialog.getByLabel("Frames decrypted").textContent());
+  await expect.poll(frames, { timeout: 10_000 }).toBeGreaterThan(0);
+});
+
+/** Counts the sounds the page plays: each rings in a room of its own. */
+function countSounds(): void {
+  const page = globalThis as unknown as { sounds: number };
+  page.sounds = 0;
+  const original = AudioContext.prototype.createConvolver;
+  AudioContext.prototype.createConvolver = function () {
+    page.sounds += 1;
+    return original.call(this);
+  };
+}
+
+test("each thing that happens in the call makes one sound, and what is no news makes none", async ({ browser }) => {
+  const alice = await open(browser, "Alice", appUrl, countSounds);
+  await alice.getByText("Through the server").click();
+  await alice.getByRole("button", { name: "Open the room" }).click();
+  await expect(tile(alice, "Alice (you)")).toBeVisible();
+  const heard = (page: Page) => page.evaluate(() => (globalThis as unknown as { sounds: number }).sounds);
+  const hears = async (count: number) => {
+    await expect.poll(() => heard(alice)).toBe(count);
+    // Long enough for one too many, and for the same sound to be new again.
+    await alice.waitForTimeout(700);
+    expect(await heard(alice)).toBe(count);
+  };
+  await hears(0);
+
+  const bob = await open(browser, "Bob", alice.url(), countSounds);
+  await bob.getByRole("button", { name: "Ask to join" }).click();
+  await hears(1);
+  await alice.getByRole("button", { name: "Let them in" }).click();
+  await expect(tile(bob, "Bob (you)")).toBeVisible();
+  await hears(2);
+  expect(await heard(bob)).toBe(0);
+
+  await bob.getByRole("button", { name: "Chat", exact: true }).click();
+  await bob.getByLabel("Message", { exact: true }).fill("hello");
+  await bob.keyboard.press("Enter");
+  await hears(3);
+  await bob.getByRole("button", { name: "Share screen" }).click();
+  await hears(4);
+  expect(await heard(bob)).toBe(0);
+
+  const microphone = alice.getByRole("button", { name: "Microphone", exact: true });
+  await microphone.click();
+  await hears(5);
+  await microphone.click();
+  await hears(6);
+
+  await bob.reload();
+  await expect(tile(bob, "Alice")).toBeVisible({ timeout: 20_000 });
+  await hears(6);
+  await bob.getByRole("button", { name: "Leave" }).click();
+  await hears(7);
+  await alice.getByRole("button", { name: "Leave" }).click();
+  await hears(8);
+});
+
+test("sounds can be turned off, which a reload keeps", async ({ browser }) => {
+  const alice = await open(browser, "Alice", appUrl, countSounds);
+  const dialog = await settings(alice, "Audio");
+  await dialog.getByRole("switch", { name: "Sounds" }).click();
+  await alice.reload();
+  await settings(alice, "Audio");
+  await expect(dialog.getByRole("switch", { name: "Sounds" })).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await alice.getByLabel("Your name").fill("Alice");
+  await alice.getByRole("button", { name: "Open the room" }).click();
+  await alice.getByRole("button", { name: "Microphone", exact: true }).click();
+  await alice.getByRole("button", { name: "Leave" }).click();
+  await expect(alice.getByText("You left the call.")).toBeVisible();
+  expect(await alice.evaluate(() => (globalThis as unknown as { sounds: number }).sounds)).toBe(0);
+});
+
+/** A microphone that hears nothing but a steady hiss. Keeps what it was asked for, and what it gave. */
+function hissing(): void {
+  const page = globalThis as unknown as { asked: unknown[]; opened: MediaStreamTrack[] };
+  Object.assign(page, { asked: [], opened: [] });
+  MediaDevices.prototype.getUserMedia = async (wanted) => {
+    const context = new AudioContext();
+    const hiss = context.createBufferSource();
+    hiss.buffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
+    const samples = hiss.buffer.getChannelData(0);
+    for (let index = 0; index < samples.length; index++) samples[index] = (Math.random() - 0.5) * 0.3;
+    hiss.loop = true;
+    const { stream } = hiss.connect(context.createMediaStreamDestination()) as MediaStreamAudioDestinationNode;
+    hiss.start();
+    page.asked.push((wanted?.audio as MediaTrackConstraints).noiseSuppression);
+    page.opened.push(...stream.getTracks());
+    return stream;
+  };
+}
+
+const microphones = (page: Page) =>
+  page.evaluate(() => {
+    const { asked, opened } = globalThis as unknown as { asked: unknown[]; opened: MediaStreamTrack[] };
+    return { asked, states: opened.map((track) => track.readyState) };
+  });
+
+const hum = async (page: Page) =>
+  Number(await page.getByRole("meter", { name: "Input level" }).getAttribute("aria-valuenow"));
+
+test("strong noise suppression takes a hiss away, and lets go of the microphone after", async ({ browser }) => {
+  const page = await open(browser, "Alice", appUrl, hissing);
+  const dialog = await settings(page, "Audio");
+  await expect.poll(() => hum(page)).toBeGreaterThan(20);
+  await dialog.getByRole("radio", { name: "Off" }).check({ force: true });
+  await expect.poll(() => hum(page)).toBeGreaterThan(20);
+  await dialog.getByRole("radio", { name: "Strong" }).check({ force: true });
+  await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "ended", "live"]);
+  // The level starts at nothing, before RNNoise has given anything back.
+  await page.waitForTimeout(1500);
+  await expect.poll(() => hum(page)).toBeLessThan(5);
+  expect((await microphones(page)).asked).toEqual([true, false, false]);
+
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "ended", "ended"]);
+  await page.reload();
+  await settings(page, "Audio");
+  await expect(dialog.getByRole("radio", { name: "Strong" })).toBeChecked();
+});
+
+test("noise suppression that does not load leaves the browser's own", async ({ browser }) => {
+  const page = await open(browser, "Alice", appUrl, hissing);
+  await page.evaluate(() => (AudioWorklet.prototype.addModule = () => Promise.reject(new Error("offline"))));
+  const dialog = await settings(page, "Audio");
+  await dialog.getByRole("radio", { name: "Strong" }).check({ force: true });
+  await expect.poll(async () => (await microphones(page)).asked).toEqual([true, false, true]);
+  await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "ended", "live"]);
+  await expect(page.getByText("Strong noise suppression did not start")).toBeVisible();
+});
+
+test("noise suppression changes during a call, and a microphone that is unplugged is turned off", async ({ browser }) => {
+  const page = await open(browser, "Alice", appUrl, hissing);
+  await page.getByRole("button", { name: "Open the room" }).click();
+  const microphone = page.getByRole("button", { name: "Microphone", exact: true });
+  await microphone.click();
+  await expect(microphone).toHaveAttribute("aria-pressed", "true");
+  const dialog = await settings(page, "Audio");
+  await dialog.getByRole("radio", { name: "Strong" }).check({ force: true });
+  await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "live"]);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(microphone).toHaveAttribute("aria-pressed", "true");
+  // Unplugged again and again, as nothing here shows when RNNoise has loaded.
+  await expect(async () => {
+    await page.evaluate(() =>
+      (globalThis as unknown as { opened: MediaStreamTrack[] }).opened.at(-1)!.dispatchEvent(new Event("ended")),
+    );
+    await expect(microphone).toHaveAttribute("aria-pressed", "false", { timeout: 200 });
+  }).toPass({ timeout: 10_000 });
+  expect((await microphones(page)).states).toEqual(["ended", "ended"]);
+});
+
+test("someone can hear their own microphone until they close the settings", async ({ browser }) => {
+  const page = await open(browser, "Alice", appUrl, hissing);
+  const dialog = await settings(page, "Audio");
+  const own = dialog.locator("audio");
+  await expect(own).toHaveCount(0);
+  await dialog.getByRole("switch", { name: "Hear yourself" }).click();
+  const playing = () =>
+    own.evaluate((audio: HTMLAudioElement) => !audio.paused && (audio.srcObject as MediaStream | null)?.active === true);
+  await expect.poll(playing).toBe(true);
+  await dialog.getByRole("radio", { name: "Strong" }).check({ force: true });
+  await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "live"]);
+  await expect.poll(playing).toBe(true);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await settings(page, "Audio");
+  await expect(dialog.getByRole("switch", { name: "Hear yourself" })).not.toBeChecked();
+});
