@@ -13,9 +13,15 @@ export const canShareScreen = navigator.mediaDevices !== undefined && "getDispla
 export function capture(source: Source): Promise<MediaStream> {
   if (source === "camera") return device("video", settings().camera);
   if (source === "mic") return microphone(settings().noise);
-  // A tab's sound, but not the whole system's: that holds the others' voices,
-  // who would hear themselves.
-  const options = { video: true, audio: true, systemAudio: "exclude" };
+  // The system's sound holds the others' voices, who would hear themselves. Only
+  // where the browser takes this page's out of it is it offered.
+  const isTakenOut = "restrictOwnAudio" in navigator.mediaDevices.getSupportedConstraints();
+  const options = {
+    video: true,
+    audio: { restrictOwnAudio: true },
+    systemAudio: isTakenOut ? "include" : "exclude",
+    windowAudio: "window",
+  } as DisplayMediaStreamOptions;
   return navigator.mediaDevices.getDisplayMedia(options);
 }
 

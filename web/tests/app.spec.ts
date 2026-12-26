@@ -633,6 +633,33 @@ test("someone can be made quieter or silent, for whoever asks alone", async ({ b
   await expect(alice.getByRole("button", { name: "Volume of Alice (you)" })).toHaveCount(0);
 });
 
+for (const filters of [true, false]) {
+  test(`the whole system's sound is ${filters ? "offered where" : "left out unless"} the browser keeps the call out of it`, async ({
+    browser,
+  }) => {
+    const alice = await open(browser, "Alice", appUrl, () => {
+      const original = MediaDevices.prototype.getDisplayMedia;
+      MediaDevices.prototype.getDisplayMedia = function (wanted) {
+        Object.assign(globalThis, { wanted });
+        return original.call(this, { video: true });
+      };
+    });
+    await alice.evaluate((filters) => {
+      const { restrictOwnAudio: _, ...others } = navigator.mediaDevices.getSupportedConstraints() as Record<string, boolean>;
+      navigator.mediaDevices.getSupportedConstraints = () => (filters ? { ...others, restrictOwnAudio: true } : others);
+    }, filters);
+    await alice.getByRole("button", { name: "Open the room" }).click();
+    await alice.getByRole("button", { name: "Share screen", exact: true }).click();
+    await expect(tile(alice, "Your screen")).toBeVisible();
+    expect(await alice.evaluate(() => (globalThis as unknown as { wanted: unknown }).wanted)).toEqual({
+      video: true,
+      audio: { restrictOwnAudio: true },
+      systemAudio: filters ? "include" : "exclude",
+      windowAudio: "window",
+    });
+  });
+}
+
 test("the sound of a shared screen is changed apart from the voice of whoever shares it", async ({ browser }) => {
   const alice = await openRoom(browser, "Alice", "Through the server");
   const bob = await letIn(browser, alice, "Bob", () => {

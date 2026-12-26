@@ -61,7 +61,7 @@ export function useVolumeMenu({ name, volume, soundless, onChange }: Options) {
           <p className="px-3 py-2">
             This screen is shared without sound.
             <span className="mt-0.5 block text-xs text-muted-foreground">
-              A browser tab can bring its sound, if whoever shares it says so.
+              Browsers like Chrome can send it along, if whoever shares it says so.
             </span>
           </p>
         ) : (
