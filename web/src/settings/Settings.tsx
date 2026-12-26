@@ -6,6 +6,7 @@ import { problemOf } from "@/call/capture";
 import type { Session, View } from "@/call/session";
 import { play } from "@/call/sounds";
 import { Button } from "@/components/button";
+import { settled } from "@/lib/leaving";
 import { cn } from "@/lib/utils";
 import { useDevices, useLevel, useMonitor, useTrack } from "@/settings/devices";
 import { type Device, type Noise, type Theme, choose, useSettings } from "@/settings/settings";
@@ -16,7 +17,7 @@ type InCall = { session: Session; view: View } | undefined;
 const SECTIONS: { name: string; icon: ReactElement; callOnly?: boolean; body: (call: InCall) => ReactNode }[] = [
   { name: "Audio", icon: <AudioLines />, body: (call) => <Audio call={call} /> },
   { name: "Video", icon: <Video />, body: (call) => <Camera call={call} /> },
-  { name: "Theme", icon: <SunMoon />, body: () => <Appearance /> },
+  { name: "Appearance", icon: <SunMoon />, body: () => <Appearance /> },
   { name: "Developer", icon: <Code />, callOnly: true, body: (call) => call && <Developer {...call} /> },
 ];
 
@@ -35,25 +36,39 @@ export function SettingsButton({ call }: { call?: InCall }) {
 function SettingsDialog({ call, onClose }: { call: InCall; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState("Audio");
+  const [leaving, setLeaving] = useState(false);
   const sections = SECTIONS.filter((section) => call !== undefined || !section.callOnly);
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
 
+  // Closed only once it is out of sight, since a closed dialog is not drawn.
+  useEffect(() => {
+    const element = dialog.current;
+    if (leaving && element !== null) void settled(element).then(() => element.close());
+  }, [leaving]);
+
   return (
     <dialog
       ref={dialog}
       aria-label="Settings"
-      className="m-auto h-[min(34rem,calc(100dvh-2rem))] w-[min(50rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-xl border bg-background text-sm text-foreground shadow-2xl backdrop:bg-black/50"
+      className={cn(
+        "m-auto h-[min(34rem,calc(100dvh-2rem))] w-[min(50rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-xl border bg-background text-sm text-foreground shadow-2xl transition duration-150 backdrop:bg-black/50 backdrop:transition-opacity backdrop:duration-150 starting:scale-97 starting:opacity-0 starting:backdrop:opacity-0",
+        leaving && "pointer-events-none scale-97 opacity-0 backdrop:opacity-0",
+      )}
       onClose={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        setLeaving(true);
+      }}
       // The backdrop is part of the dialog, which its contents cover whole.
-      onClick={(event) => event.target === event.currentTarget && dialog.current?.close()}
+      onClick={(event) => event.target === event.currentTarget && setLeaving(true)}
     >
       <div className="flex h-full flex-col">
         <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-4">
           <h2 className="font-medium">Settings</h2>
-          <Button variant="ghost" size="icon" aria-label="Close" onClick={() => dialog.current?.close()}>
+          <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setLeaving(true)}>
             <X />
           </Button>
         </header>
@@ -84,10 +99,10 @@ function SettingsDialog({ call, onClose }: { call: InCall; onClose: () => void }
   );
 }
 
-/** One setting: what it is on the left, what to do about it on the right. */
+/** One setting: what it is, and what to do about it beside that, or below on a phone. */
 function Row({ label, about, children }: { label: ReactNode; about?: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-14 items-center justify-between gap-4 border-b py-3 last:border-b-0">
+    <div className="flex min-h-14 flex-col items-start gap-2.5 border-b py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-3">
       <div className="min-w-0">
         {label}
         {about === undefined ? null : <p className="mt-0.5 text-xs text-muted-foreground">{about}</p>}
@@ -109,7 +124,7 @@ function DeviceRow(props: {
     <Row label={<label htmlFor={id}>{props.label}</label>}>
       <select
         id={id}
-        className="h-8 w-56 min-w-0 truncate rounded-lg border bg-background px-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="h-9 w-full min-w-0 truncate rounded-lg border sm:h-8 sm:w-56 bg-background px-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         value={props.devices.some(({ deviceId }) => deviceId === chosen) ? chosen : ""}
         onChange={(event) => {
           choose({ [props.setting]: event.target.value });
@@ -151,13 +166,13 @@ function Choices<Value extends string>(props: {
   onChoose: (value: Value) => void;
 }) {
   return (
-    <fieldset className="flex shrink-0 rounded-lg bg-muted p-0.5">
+    <fieldset className="flex w-full shrink-0 rounded-lg bg-muted p-0.5 sm:w-auto">
       <legend className="sr-only">{props.name}</legend>
       {props.choices.map(({ value, label }) => (
         <label
           key={value}
           className={cn(
-            "cursor-pointer rounded-md px-3 py-1 has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+            "flex-1 cursor-pointer rounded-md px-3 py-1.5 text-center has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
             value === props.chosen ? "bg-background font-medium shadow-sm" : "text-muted-foreground",
           )}
         >
@@ -223,7 +238,7 @@ function Audio({ call }: { call: InCall }) {
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={level}
-          className="h-2 w-56 min-w-0 overflow-hidden rounded-full bg-secondary"
+          className="h-2 w-full min-w-0 overflow-hidden rounded-full bg-secondary sm:w-56"
         >
           <div className="h-full rounded-full bg-primary" style={{ width: `${level}%` }} />
         </div>
@@ -251,7 +266,7 @@ function Audio({ call }: { call: InCall }) {
       ) : null}
       <Switch
         label="Sounds"
-        about="When someone knocks, enters, leaves or writes."
+        about="When someone knocks, enters, leaves or writes, or the connection is lost."
         checked={sounds}
         onChange={(on) => {
           choose({ sounds: on });
@@ -289,10 +304,19 @@ const THEMES: { value: Theme; label: string }[] = [
 ];
 
 function Appearance() {
+  const { theme, animations } = useSettings();
   return (
-    <Row label="Theme">
-      <Choices name="Theme" choices={THEMES} chosen={useSettings().theme} onChoose={(theme) => choose({ theme })} />
-    </Row>
+    <>
+      <Row label="Theme">
+        <Choices name="Theme" choices={THEMES} chosen={theme} onChoose={(theme) => choose({ theme })} />
+      </Row>
+      <Switch
+        label="Animations"
+        about="Always off when the system asks for less motion."
+        checked={animations}
+        onChange={(on) => choose({ animations: on })}
+      />
+    </>
   );
 }
 

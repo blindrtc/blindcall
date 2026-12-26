@@ -3,7 +3,6 @@ import { Fragment, useEffect, useRef, useState } from "react";
 
 import type { Line } from "@/call/session";
 import { Button } from "@/components/button";
-import { Textarea } from "@/components/textarea";
 import { cn } from "@/lib/utils";
 
 const MAX_CHARACTERS = 4000;
@@ -11,6 +10,7 @@ const MAX_CHARACTERS = 4000;
 export function Chat({ lines, onSay }: { lines: readonly Line[]; onSay: (text: string) => void }) {
   const [text, setText] = useState("");
   const foot = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const ready = text.trim() !== "";
 
   useEffect(() => foot.current?.scrollIntoView({ block: "end" }), [lines.length]);
@@ -44,19 +44,22 @@ export function Chat({ lines, onSay }: { lines: readonly Line[]; onSay: (text: s
         <div ref={foot} />
       </div>
       <form
-        className="relative border-t p-3"
+        className="m-3 mt-0 shrink-0 cursor-text rounded-xl border bg-muted/40 transition-colors focus-within:border-ring"
+        onClick={() => field.current?.focus()}
         onSubmit={(event) => {
           event.preventDefault();
           send();
         }}
       >
-        <Textarea
+        <textarea
+          ref={field}
           rows={1}
           value={text}
           maxLength={MAX_CHARACTERS}
           aria-label="Message"
           placeholder="Say something"
-          className="max-h-40 min-h-10 resize-none pr-11"
+          // 16 px on a phone, where Safari zooms in on anything smaller.
+          className="block field-sizing-content max-h-40 min-h-10 w-full resize-none bg-transparent px-3 pt-2.5 text-base outline-none placeholder:text-muted-foreground md:text-sm"
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             // Enter also ends a word in an input method, such as one for Japanese.
@@ -66,9 +69,12 @@ export function Chat({ lines, onSay }: { lines: readonly Line[]; onSay: (text: s
             }
           }}
         />
-        <Button type="submit" size="icon" className="absolute right-4 bottom-4" disabled={!ready} aria-label="Send">
-          <SendHorizonal />
-        </Button>
+        <div className="flex items-center justify-between gap-2 p-2 pl-3">
+          <span className="text-xs text-muted-foreground pointer-coarse:invisible">Shift + Enter for a new line</span>
+          <Button type="submit" size="icon" disabled={!ready} aria-label="Send">
+            <SendHorizonal />
+          </Button>
+        </div>
       </form>
     </>
   );

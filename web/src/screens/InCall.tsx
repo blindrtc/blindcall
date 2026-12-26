@@ -6,6 +6,8 @@ import { canShareScreen, problemOf, type Source } from "@/call/capture";
 import { type Session, trackKey, type View } from "@/call/session";
 import { useSpeaking } from "@/call/useSpeaking";
 import { Button } from "@/components/button";
+import { useLeaving } from "@/lib/leaving";
+import { cn } from "@/lib/utils";
 import { Chat } from "@/screens/Chat";
 import { Knocks } from "@/screens/Knocks";
 import { People } from "@/screens/People";
@@ -19,6 +21,7 @@ type Panel = "chat" | "people";
 
 export function InCall({ session, view }: { session: Session; view: View }) {
   const [panel, setPanel] = useState<Panel>();
+  const { shown, leaving, element } = useLeaving<Panel, HTMLElement>(panel);
   const [spotlit, setSpotlit] = useState<string | null>(null);
   const [silenced, setSilenced] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -212,19 +215,30 @@ export function InCall({ session, view }: { session: Session; view: View }) {
         </footer>
       </div>
 
-      {panel === undefined ? null : (
-        <aside className="fixed inset-0 z-20 flex flex-col bg-background md:static md:w-80 md:border-l">
-          <div className="flex h-14 shrink-0 items-center justify-between border-b px-4">
-            <h2 className="text-sm font-medium">{panel === "chat" ? "Chat" : "People"}</h2>
-            <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setPanel(undefined)}>
-              <X />
-            </Button>
-          </div>
-          {panel === "chat" ? (
-            <Chat lines={view.chat} onSay={(text) => session.say(text)} />
-          ) : (
-            <People session={session} view={view} />
+      {shown === undefined ? null : (
+        <aside
+          ref={element}
+          aria-label={shown === "chat" ? "Chat" : "People"}
+          inert={leaving}
+          // Over the call on a phone, beside it elsewhere.
+          className={cn(
+            "fixed inset-0 z-20 overflow-hidden bg-background transition-[translate,width] duration-200 ease-out md:static md:w-80 max-md:starting:translate-x-full md:starting:w-0",
+            leaving && "max-md:translate-x-full md:w-0",
           )}
+        >
+          <div className="flex h-full flex-col md:w-80 md:border-l">
+            <div className="flex h-14 shrink-0 items-center justify-between border-b px-4">
+              <h2 className="text-sm font-medium">{shown === "chat" ? "Chat" : "People"}</h2>
+              <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setPanel(undefined)}>
+                <X />
+              </Button>
+            </div>
+            {shown === "chat" ? (
+              <Chat lines={view.chat} onSay={(text) => session.say(text)} />
+            ) : (
+              <People session={session} view={view} />
+            )}
+          </div>
         </aside>
       )}
     </div>

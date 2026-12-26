@@ -2,7 +2,17 @@
 
 import { settings } from "@/settings/settings";
 
-export type Sound = "knock" | "enter" | "leave" | "message" | "mic-on" | "mic-off" | "screen" | "end";
+export type Sound =
+  | "knock"
+  | "enter"
+  | "leave"
+  | "message"
+  | "mic-on"
+  | "mic-off"
+  | "screen"
+  | "lost"
+  | "back"
+  | "end";
 
 interface Out {
   context: AudioContext;
@@ -62,7 +72,8 @@ const TUBE: Material = {
   },
 };
 
-const FELT: Material = {
+/** `bend` is where each note slides to, as a multiple of where it starts. */
+const felt = (bend: number): Material => ({
   volume: 0.4,
   room: 0.3,
   strike: (out, at, pitch, loud) => {
@@ -72,12 +83,14 @@ const FELT: Material = {
     cover.frequency.exponentialRampToValueAtTime(pitch * 1.2, at + 0.4);
     cover.connect(out.to);
     const covered = { ...out, to: cover };
-    tone(covered, at, pitch * 0.998, loud * 0.35, 0.6, { shape: "triangle", rise: 0.012 });
-    tone(covered, at, pitch * 1.002, loud * 0.35, 0.6, { shape: "triangle", rise: 0.012 });
-    tone(covered, at, pitch / 2, loud * 0.2, 0.4, { rise: 0.012 });
+    const string = (pitch: number, loud: number, length: number, shape: OscillatorType) =>
+      tone(covered, at, pitch, loud, length, { shape, rise: 0.012, glide: { to: pitch * bend, within: 0.35 } });
+    string(pitch * 0.998, loud * 0.35, 0.6, "triangle");
+    string(pitch * 1.002, loud * 0.35, 0.6, "triangle");
+    string(pitch / 2, loud * 0.2, 0.4, "sine");
     tap(out, at, 500, loud * 0.25, 0.03);
   },
-};
+});
 
 /** A MIDI note, when it starts in seconds, and how loud. */
 type Note = [note: number, at: number, loud: number];
@@ -91,7 +104,9 @@ const SOUNDS: Record<Sound, [Material, Note[]]> = {
   "mic-on": [TUBE, [[69, 0, 0.45], [74, 0.06, 0.6]]],
   "mic-off": [TUBE, [[74, 0, 0.5], [69, 0.06, 0.4]]],
   screen: [TUBE, [[62, 0, 0.6], [69, 0.06, 0.7], [71, 0.12, 0.8], [78, 0.18, 0.9]]],
-  end: [FELT, [[71, 0, 0.7], [69, 0.15, 0.6], [62, 0.32, 0.7], [50, 0.32, 0.5]]],
+  lost: [felt(0.8), [[62, 0, 0.7], [57, 0.15, 0.75], [50, 0.32, 1]]],
+  back: [felt(1.06), [[50, 0, 0.8], [57, 0.12, 0.8], [62, 0.24, 0.9]]],
+  end: [felt(1), [[71, 0, 0.7], [69, 0.15, 0.6], [62, 0.32, 0.7], [50, 0.32, 0.5]]],
 };
 
 /** The same sound again within this is the same news: twenty people who enter at once make one. */

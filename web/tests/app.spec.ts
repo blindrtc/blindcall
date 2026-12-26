@@ -1,12 +1,12 @@
 // The app, used as a person would: by what is written on it.
 
-import { type Browser, type Page, expect, test } from "@playwright/test";
+import { type Browser, type Locator, type Page, expect, test } from "@playwright/test";
 
 const appUrl = "/";
 
-async function open(browser: Browser, name: string, url: string, before?: () => void): Promise<Page> {
+async function open(browser: Browser, name: string, url: string, ...before: (() => void)[]): Promise<Page> {
   const context = await browser.newContext();
-  if (before !== undefined) await context.addInitScript(before);
+  for (const script of before) await context.addInitScript(script);
   const page = await context.newPage();
   page.on("pageerror", (error) => console.log(`[${name}] ${error.message}`));
   await page.goto(url);
@@ -22,13 +22,13 @@ async function openRoom(browser: Browser, name: string, how: "Direct" | "Through
   return page;
 }
 
-async function letIn(browser: Browser, admin: Page, name: string, before?: () => void): Promise<Page> {
-  const page = await open(browser, name, admin.url(), before);
+async function letIn(browser: Browser, admin: Page, name: string, ...before: (() => void)[]): Promise<Page> {
+  const page = await open(browser, name, admin.url(), ...before);
   await page.getByRole("button", { name: "Ask to join" }).click();
   await expect(page.getByText("Waiting to be let in")).toBeVisible();
   await admin
-    .getByRole("alertdialog", { name: `${name} wants to join` })
-    .getByRole("button", { name: "Let them in" })
+    .getByRole("group", { name: `${name} wants to join` })
+    .getByRole("button", { name: "Let in" })
     .click();
   await expect(tile(page, `${name} (you)`)).toBeVisible();
   return page;
@@ -88,10 +88,28 @@ test("whoever stops waiting is no longer asked about", async ({ browser }) => {
   const alice = await openRoom(browser, "Alice", "Direct");
   const bob = await open(browser, "Bob", alice.url());
   await bob.getByRole("button", { name: "Ask to join" }).click();
-  const card = alice.getByRole("alertdialog", { name: "Bob wants to join" });
+  const card = alice.getByRole("group", { name: "Bob wants to join" });
   await expect(card).toBeVisible();
   await bob.close();
   await expect(card).toHaveCount(0);
+});
+
+test("everyone who waits is in one list, which says once what to look out for", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  for (const name of ["Bob", "Carol"]) {
+    const page = await open(browser, name, alice.url());
+    await page.getByRole("button", { name: "Ask to join" }).click();
+    await expect(alice.getByRole("group", { name: `${name} wants to join` })).toBeVisible();
+  }
+  const waiting = alice.getByRole("region", { name: "Waiting to join" });
+  await expect(waiting.getByText("2 people want to join")).toBeVisible();
+  await expect(waiting.getByText("Anyone can claim a name.")).toHaveCount(1);
+
+  await waiting.getByRole("group", { name: "Bob wants to join" }).getByRole("button", { name: "Ignore" }).click();
+  await expect(waiting.getByRole("group")).toHaveCount(1);
+  await waiting.getByRole("button", { name: "Let in" }).click();
+  await expect(tile(alice, "Carol")).toBeVisible();
+  await expect(waiting).toHaveCount(0);
 });
 
 test("a page that reloads comes back without knocking", async ({ browser }) => {
@@ -100,7 +118,7 @@ test("a page that reloads comes back without knocking", async ({ browser }) => {
   await bob.reload();
   await expect(tile(bob, "Bob (you)")).toBeVisible({ timeout: 20_000 });
   await expect(tile(bob, "Alice")).toBeVisible();
-  await expect(alice.getByRole("alertdialog")).toHaveCount(0);
+  await expect(alice.getByRole("group", { name: /wants to join/ })).toHaveCount(0);
 });
 
 test("the link works on after whoever made the room has left, also after a reload", async ({ browser }) => {
@@ -235,6 +253,29 @@ test("whoever knocks without reaching the server does not read that an admin was
   await expect(bob.getByText("Waiting to be let in")).toBeVisible({ timeout: 15_000 });
 });
 
+test("whoever waits can give up, with or without the server", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  for (const reachable of [true, false]) {
+    const bob = await open(browser, "Bob", alice.url(), breakable);
+    if (!reachable) await bob.evaluate("loseServer()");
+    await bob.getByRole("button", { name: "Ask to join" }).click();
+    await expect(bob.getByText(reachable ? "Waiting to be let in" : "Connecting to the server")).toBeVisible();
+    await bob.getByRole("button", { name: "Give up" }).click();
+    await expect(bob.getByText("Call ended")).toBeVisible();
+    await expect(alice.getByRole("group", { name: "Bob wants to join" })).toHaveCount(0);
+  }
+});
+
+test("the only admin can leave without the server", async ({ browser }) => {
+  const alice = await open(browser, "Alice", appUrl, breakable);
+  await alice.getByRole("button", { name: "Open the room" }).click();
+  await expect(tile(alice, "Alice (you)")).toBeVisible();
+  await letIn(browser, alice, "Bob");
+  await alice.evaluate("loseServer()");
+  await alice.getByRole("button", { name: "Leave" }).click();
+  await expect(alice.getByText("You left the call.")).toBeVisible();
+});
+
 test("leaving ends the call and stops the camera", async ({ browser }) => {
   const alice = await openRoom(browser, "Alice", "Direct");
   await alice.getByRole("button", { name: "Camera", exact: true }).click();
@@ -259,6 +300,11 @@ async function settings(page: Page, section: string) {
   return dialog;
 }
 
+async function closeSettings(dialog: Locator) {
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 test("the theme is the system's until someone picks one, which a reload keeps", async ({ browser }) => {
   const page = await open(browser, "Alice", appUrl);
   const dark = () =>
@@ -274,15 +320,48 @@ test("the theme is the system's until someone picks one, which a reload keeps", 
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await dark()).toBe(true);
 
-  await (await settings(page, "Theme")).getByText("Light", { exact: true }).click();
+  await (await settings(page, "Appearance")).getByText("Light", { exact: true }).click();
   expect(await dark()).toBe(false);
   await page.reload();
   expect(await dark()).toBe(false);
-  await (await settings(page, "Theme")).getByText("Dark", { exact: true }).click();
+  await (await settings(page, "Appearance")).getByText("Dark", { exact: true }).click();
   await page.emulateMedia({ colorScheme: "light" });
   expect(await dark()).toBe(true);
-  await (await settings(page, "Theme")).getByText("System", { exact: true }).click();
+  await (await settings(page, "Appearance")).getByText("System", { exact: true }).click();
   expect(await dark()).toBe(false);
+});
+
+test("what closes is animated, unless the person or the system does not want that", async ({ browser }) => {
+  const page = await openRoom(browser, "Alice", "Direct");
+  const chat = page.getByRole("complementary", { name: "Chat" });
+  const lingers = async () => {
+    await page.getByRole("button", { name: "Chat", exact: true }).click();
+    await expect(chat).toBeVisible();
+    const seen = await chat.evaluate(async (panel) => {
+      await Promise.allSettled(panel.getAnimations().map((animation) => animation.finished));
+      panel.querySelector<HTMLElement>('[aria-label="Close"]')?.click();
+      for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+      return panel.isConnected;
+    });
+    await expect(chat).toHaveCount(0);
+    return seen;
+  };
+  const animations = async () => (await settings(page, "Appearance")).getByRole("switch", { name: "Animations" });
+  const escape = async () => {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+  };
+  expect(await lingers()).toBe(true);
+
+  await expect(await animations()).toBeChecked();
+  await (await animations()).uncheck();
+  await escape();
+  expect(await lingers()).toBe(false);
+
+  await (await animations()).check();
+  await escape();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await lingers()).toBe(false);
 });
 
 test("another camera takes over during the call, and is the one used next time", async ({ browser }) => {
@@ -344,7 +423,7 @@ test("settings show that the microphone hears, and let go of it when they close"
   await expect
     .poll(() => dialog.locator("video").evaluate((video: HTMLVideoElement) => video.videoWidth))
     .toBeGreaterThan(0);
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await closeSettings(dialog);
   await expect(dialog).toHaveCount(0);
   const states = () =>
     page.evaluate(() =>
@@ -374,12 +453,13 @@ function countSounds(): void {
   };
 }
 
+const heard = (page: Page) => page.evaluate(() => (globalThis as unknown as { sounds: number }).sounds);
+
 test("each thing that happens in the call makes one sound, and what is no news makes none", async ({ browser }) => {
   const alice = await open(browser, "Alice", appUrl, countSounds);
   await alice.getByText("Through the server").click();
   await alice.getByRole("button", { name: "Open the room" }).click();
   await expect(tile(alice, "Alice (you)")).toBeVisible();
-  const heard = (page: Page) => page.evaluate(() => (globalThis as unknown as { sounds: number }).sounds);
   const hears = async (count: number) => {
     await expect.poll(() => heard(alice)).toBe(count);
     // Long enough for one too many, and for the same sound to be new again.
@@ -391,7 +471,7 @@ test("each thing that happens in the call makes one sound, and what is no news m
   const bob = await open(browser, "Bob", alice.url(), countSounds);
   await bob.getByRole("button", { name: "Ask to join" }).click();
   await hears(1);
-  await alice.getByRole("button", { name: "Let them in" }).click();
+  await alice.getByRole("button", { name: "Let in" }).click();
   await expect(tile(bob, "Bob (you)")).toBeVisible();
   await hears(2);
   expect(await heard(bob)).toBe(0);
@@ -419,6 +499,23 @@ test("each thing that happens in the call makes one sound, and what is no news m
   await hears(8);
 });
 
+test("the server lost and found again are heard, but not by whoever is still outside", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Through the server");
+  const bob = await letIn(browser, alice, "Bob", breakable, countSounds);
+  expect(await heard(bob)).toBe(0);
+  await bob.evaluate("loseServer()");
+  await expect.poll(() => heard(bob)).toBe(1);
+  await bob.evaluate("findServer()");
+  await expect.poll(() => heard(bob), { timeout: 15_000 }).toBe(2);
+
+  const carol = await open(browser, "Carol", alice.url(), breakable, countSounds);
+  await carol.getByRole("button", { name: "Ask to join" }).click();
+  await expect(carol.getByText("Waiting to be let in")).toBeVisible();
+  await carol.evaluate("loseServer()");
+  await expect(carol.getByText("Connecting to the server")).toBeVisible();
+  expect(await heard(carol)).toBe(0);
+});
+
 test("sounds can be turned off, which a reload keeps", async ({ browser }) => {
   const alice = await open(browser, "Alice", appUrl, countSounds);
   const dialog = await settings(alice, "Audio");
@@ -426,13 +523,13 @@ test("sounds can be turned off, which a reload keeps", async ({ browser }) => {
   await alice.reload();
   await settings(alice, "Audio");
   await expect(dialog.getByRole("switch", { name: "Sounds" })).not.toBeChecked();
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await closeSettings(dialog);
   await alice.getByLabel("Your name").fill("Alice");
   await alice.getByRole("button", { name: "Open the room" }).click();
   await alice.getByRole("button", { name: "Microphone", exact: true }).click();
   await alice.getByRole("button", { name: "Leave" }).click();
   await expect(alice.getByText("You left the call.")).toBeVisible();
-  expect(await alice.evaluate(() => (globalThis as unknown as { sounds: number }).sounds)).toBe(0);
+  expect(await heard(alice)).toBe(0);
 });
 
 /** A microphone that hears nothing but a steady hiss. Keeps what it was asked for, and what it gave. */
@@ -476,7 +573,7 @@ test("strong noise suppression takes a hiss away, and lets go of the microphone 
   await expect.poll(() => hum(page)).toBeLessThan(5);
   expect((await microphones(page)).asked).toEqual([true, false, false]);
 
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await closeSettings(dialog);
   await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "ended", "ended"]);
   await page.reload();
   await settings(page, "Audio");
@@ -502,7 +599,7 @@ test("noise suppression changes during a call, and a microphone that is unplugge
   const dialog = await settings(page, "Audio");
   await dialog.getByRole("radio", { name: "Strong" }).check({ force: true });
   await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "live"]);
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await closeSettings(dialog);
   await expect(microphone).toHaveAttribute("aria-pressed", "true");
   // Unplugged again and again, as nothing here shows when RNNoise has loaded.
   await expect(async () => {
@@ -526,7 +623,7 @@ test("someone can hear their own microphone until they close the settings", asyn
   await dialog.getByRole("radio", { name: "Strong" }).check({ force: true });
   await expect.poll(async () => (await microphones(page)).states).toEqual(["ended", "live"]);
   await expect.poll(playing).toBe(true);
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await closeSettings(dialog);
   await settings(page, "Audio");
   await expect(dialog.getByRole("switch", { name: "Hear yourself" })).not.toBeChecked();
 });

@@ -13,11 +13,20 @@ export type Device = "camera" | "mic" | "speaker";
 export interface Settings extends Record<Device, string> {
   theme: Theme;
   sounds: boolean;
+  animations: boolean;
   noise: Noise;
 }
 
 const KEY = "blindcall.settings";
-const DEFAULTS: Settings = { theme: "system", sounds: true, noise: "standard", camera: "", mic: "", speaker: "" };
+const DEFAULTS: Settings = {
+  theme: "system",
+  animations: true,
+  sounds: true,
+  noise: "standard",
+  camera: "",
+  mic: "",
+  speaker: "",
+};
 
 function read(): Settings {
   try {
@@ -29,14 +38,14 @@ function read(): Settings {
 
 let current = read();
 const watchers = new Set<() => void>();
-showTheme();
+showAppearance();
 
 export const settings = (): Settings => current;
 
 export function choose(part: Partial<Settings>): void {
   current = { ...current, ...part };
   localStorage.setItem(KEY, JSON.stringify(current));
-  showTheme();
+  showAppearance();
   for (const watcher of watchers) watcher();
 }
 
@@ -48,7 +57,8 @@ export function useSettings(): Settings {
 }
 
 /** index.css follows the system unless this says otherwise. */
-function showTheme(): void {
+function showAppearance(): void {
+  document.documentElement.toggleAttribute("data-still", !current.animations);
   if (current.theme === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = current.theme;
 }

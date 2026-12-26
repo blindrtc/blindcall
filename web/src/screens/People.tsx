@@ -1,13 +1,27 @@
+import { Shield } from "lucide-react";
+import { Fragment } from "react";
+
 import type { Session, View } from "@/call/session";
 import { Button } from "@/components/button";
 
 export function People({ session, view }: { session: Session; view: View }) {
   return (
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-3 text-sm">
-      <section className="space-y-1">
-        <h3 className="font-medium">Safety code</h3>
-        <p className="w-[17ch] font-mono text-lg" data-testid="safety-code">
-          {view.safetyCode}
+      <section className="space-y-2">
+        <h3 className="flex items-center gap-1.5 font-medium">
+          <Shield className="size-4" />
+          Safety code
+        </h3>
+        <p
+          className="grid grid-cols-3 gap-y-1 rounded-lg bg-muted px-2 py-3 text-center font-mono text-lg"
+          data-testid="safety-code"
+        >
+          {view.safetyCode.split(" ").map((digits, index) => (
+            <Fragment key={index}>
+              {index > 0 ? " " : null}
+              <span>{digits}</span>
+            </Fragment>
+          ))}
         </p>
         <p className="text-xs text-muted-foreground">
           Read it to each other aloud, not in the chat. If everyone has the same code, nobody is between you. It

@@ -63,13 +63,18 @@ export function Stage({
           {/* Hidden, not taken away: each tile plays its member's sound. */}
           <div
             data-testid="strip"
-            className={cn("shrink-0 gap-3 overflow-auto lg:w-56 lg:flex-col", hidden ? "hidden" : "flex")}
+            className={cn(
+              "shrink-0 overflow-hidden transition-[width,height,margin,visibility] duration-200 ease-out",
+              hidden ? "invisible -mt-3 h-0 lg:mt-0 lg:-ml-3 lg:h-auto lg:w-0" : "h-24 lg:h-auto lg:w-56",
+            )}
           >
-            {rest.map((tile) => (
-              <div key={tile.key} className="w-40 shrink-0 lg:w-full">
-                {tile}
-              </div>
-            ))}
+            <div className="flex h-24 gap-3 overflow-auto lg:h-full lg:w-56 lg:flex-col">
+              {rest.map((tile) => (
+                <div key={tile.key} className="w-40 shrink-0 lg:w-full">
+                  {tile}
+                </div>
+              ))}
+            </div>
           </div>
         </>
       ) : null}

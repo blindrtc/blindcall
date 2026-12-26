@@ -73,7 +73,10 @@ export class Session {
     this.call = new Call(room);
     room.onEvent((event) => this.onEvent(event));
     this.change({ connected: room.connected });
-    room.onConnection((connected) => this.change({ connected }));
+    room.onConnection((connected) => {
+      if (this.current.me !== undefined && this.current.ended === undefined) play(connected ? "back" : "lost");
+      this.change({ connected });
+    });
     this.call.onTrack((leaf, slot, track) => {
       const tracks = new Map(this.current.tracks);
       if (track === null) tracks.delete(trackKey(leaf, slot));
