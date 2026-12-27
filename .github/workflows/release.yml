@@ -20,8 +20,14 @@ jobs:
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        include:
+          - { name: blindcall, directory: web }
+          - { name: blindcall-files, directory: files }
     env:
-      IMAGE: ghcr.io/blindrtc/blindcall
+      IMAGE: ghcr.io/blindrtc/${{ matrix.name }}
+      DIRECTORY: ${{ matrix.directory }}
       TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,7 +39,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           test "$(jq -r .version web/package.json)" = "$version"
           grep -qF "$IMAGE:$version" compose.yaml
-      - run: docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE" web
+      - run: docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE" "$DIRECTORY"
       - name: Publish it
         if: github.ref_type == 'tag'
         run: |

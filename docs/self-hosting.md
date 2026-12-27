@@ -8,22 +8,26 @@ For a person, or for an AI agent doing it for one.
 4. [HTTPS](#https): [no proxy yet](#no-proxy-yet), [Caddy](#caddy),
    [nginx](#nginx), [Traefik](#traefik), [Cloudflare](#cloudflare)
 5. [Check that it works](#check-that-it-works)
-6. [Update and remove](#update-and-remove)
-7. [When something does not work](#when-something-does-not-work)
-8. [Docker Swarm](#docker-swarm)
-9. [Privacy and security](#privacy-and-security)
+6. [Files](#files)
+7. [Update and remove](#update-and-remove)
+8. [When something does not work](#when-something-does-not-work)
+9. [Docker Swarm](#docker-swarm)
+10. [Privacy and security](#privacy-and-security)
 
 ## How it works
 
 ```
 browser ── HTTPS, TCP 443 ──> your reverse proxy ──> blindcall ──> blindrtc-server
+                                                              └──> blindcall-files
 browser ── sound and picture, UDP 8081 ─────────────────────────> blindrtc-server
 ```
 
-- **`blindcall`** serves the page, and passes `/server` on to `blindrtc-server`.
-  Your proxy needs only this one address.
+- **`blindcall`** serves the page, and passes `/server` and `/files` on to the other
+  two. Your proxy needs only this one address.
 - **`blindrtc-server`** hands on encrypted messages, sound and picture. It cannot
   read them.
+- **`blindcall-files`** holds the files shared in the chat, which it cannot read
+  either. See [Files](#files).
 - **Your reverse proxy** does HTTPS. Browsers give a camera only to a page served
   over HTTPS, so there is no way around it.
 
@@ -108,13 +112,14 @@ call.example.org {
 
 ### nginx
 
-nginx passes WebSockets on only when told to. `certbot --nginx` can add the
-certificate to this:
+nginx passes WebSockets on, and files larger than 1 MB, only when told to.
+`certbot --nginx` can add the certificate to this:
 
 ```nginx
 server {
     listen 80;
     server_name call.example.org;
+    client_max_body_size 100m;
 
     location / {
         proxy_pass http://127.0.0.1:8000;
@@ -175,6 +180,25 @@ network `blindcall_default`, and point it at `http://blindcall:8000` instead.
 4. Open a room of the kind **Through the server**, and join it from a phone on
    mobile data, with both cameras on. This uses every part.
 
+## Files
+
+Only people with the link of a room that is open can upload. A file goes a few
+minutes after its room closes, and after a day at most. All of them go when
+`blindcall-files` restarts.
+
+These settings go under its `environment` in `compose.override.yaml`:
+
+| Setting | What it is | Default |
+|---|---|---|
+| `FILES_MAX_MB` | How large one file may be | 100 |
+| `FILES_ROOM_MB` | How much one room may keep | 500 |
+| `FILES_TOTAL_MB` | How much all rooms may keep, on the machine's disk | 2000 |
+| `FILES_HOURS` | How long a file is kept at most | 24 |
+
+A larger `FILES_MAX_MB` needs a proxy that lets it through: Cloudflare's free plan
+stops at 100 MB. To do without files, take `blindcall-files` out of
+`compose.yaml`: the page then has no button for them.
+
 ## Update and remove
 
 ```
@@ -193,6 +217,7 @@ changes, run `docker compose restart blindrtc-server`.
 | It stays at "Connecting to the server…" | The proxy does not pass WebSockets on |
 | People are in the room, without sound or picture | UDP 8081 is closed, or `MEDIA_HOST` leads to a proxy instead of the machine |
 | "Direct" rooms fail for some people | Some networks let no two people connect directly. Use "Through the server" |
+| Small files are sent, larger ones are not | The proxy's own limit, such as nginx's `client_max_body_size` |
 | `blindrtc-server` keeps restarting | Its log says which setting it refuses |
 
 ## Docker Swarm
@@ -223,6 +248,8 @@ changes, run `docker compose restart blindrtc-server`.
   and how much they send. It writes none of it down. Your proxy might: its access
   log is yours to turn off.
 - **What people see of each other.** In a "Direct" room, each other's IP address.
-- **The containers.** Neither runs as root, and `blindcall` cannot change its own
+- **What `blindcall-files` sees.** How large each file is, when it came and for which
+  room. Its name, its kind and its key go through the chat.
+- **The containers.** None runs as root, and `blindcall` cannot change its own
   page. Leave the `127.0.0.1` in its `ports`: without it, the page is open to the
   internet without HTTPS.

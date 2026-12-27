@@ -9,7 +9,7 @@ everyone has left.
 
 ## Status
 
-Version 0.1, for trying out. **Nothing has been audited: do not rely on it for
+An early version, for trying out. **Nothing has been audited: do not rely on it for
 anything people's safety depends on.**
 
 ## What it does
@@ -19,6 +19,8 @@ anything people's safety depends on.**
 - **A door:** a link only lets people knock. Whoever runs the room lets them in,
   and can remove them or let others run it too.
 - **A safety code:** if everyone reads the same one, nobody sits in between.
+- **Files and pictures in the chat,** sealed in the browser. Nothing is fetched
+  before you ask for it.
 - **No accounts,** and nothing to install for whoever joins.
 
 ## Run it on your own server
@@ -40,7 +42,8 @@ can hand it to an AI agent as it is.
 
 | Image | What is in it |
 |---|---|
-| `blindcall` | The page as built files, with [`@blindrtc/sdk`](https://www.npmjs.com/package/@blindrtc/sdk) in it, and a small web server that serves them and passes `/server` on |
+| `blindcall` | The page as built files, with [`@blindrtc/sdk`](https://www.npmjs.com/package/@blindrtc/sdk) in it, and a small web server that serves them and passes `/server` and `/files` on |
+| `blindcall-files` | A small service that holds shared files, sealed, until the call is over |
 | `blindrtc-server` | The server of [blindrtc](https://github.com/blindrtc/blindrtc), which hands on what it cannot read |
 
 Encryption happens in the browser, in the SDK. How it works is in blindrtc's
@@ -52,7 +55,7 @@ Needs Node, and a server to talk to:
 
 ```
 docker run --rm --network host -e BLINDRTC_LISTEN=127.0.0.1:8080 \
-  ghcr.io/blindrtc/blindrtc-server:0.1.0
+  ghcr.io/blindrtc/blindrtc-server:0.1.1
 ```
 
 ```
@@ -62,7 +65,8 @@ npm run dev          # http://127.0.0.1:5174
 ```
 
 Open a room, and open its link in another tab or browser. `VITE_BLINDRTC_SERVER`
-names another server than `ws://127.0.0.1:8080/`.
+names another server than `ws://127.0.0.1:8080/`. To have files too, run
+`cargo run` in `files`.
 
 ## License
 
