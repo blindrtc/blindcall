@@ -972,3 +972,117 @@ test("someone can hear their own microphone until they close the settings", asyn
   await settings(page, "Audio");
   await expect(dialog.getByRole("switch", { name: "Hear yourself" })).not.toBeChecked();
 });
+
+/** A picture of 3 by 2 pixels. */
+const PICTURE = Uint8Array.from(
+  atob("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP4z8AAQWCSAQAp2gP9TvDDUQAAAABJRU5ErkJggg=="),
+  (character) => character.charCodeAt(0),
+);
+
+/** Gives someone's browser a file, as its own window for picking one would. */
+async function attach(page: Page, name: string, mimeType: string, bytes: Uint8Array): Promise<void> {
+  // Node's own kind of bytes, for which this project has no types.
+  const { Buffer } = globalThis as unknown as { Buffer: { from(bytes: Uint8Array): never } };
+  await page.getByLabel("Attach a file").setInputFiles({ name, mimeType, buffer: Buffer.from(bytes) });
+}
+
+async function openChat(...pages: Page[]): Promise<void> {
+  for (const page of pages) await page.getByRole("button", { name: "Chat", exact: true }).click();
+}
+
+test("a picture goes to the others sealed, and is fetched only by whoever asks for it", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  await openChat(alice, bob);
+  const fetched: string[] = [];
+  alice.on("request", (request) => {
+    if (request.url().includes("/files/")) fetched.push(request.url());
+  });
+  await attach(bob, "tatil fotoğrafı.png", "image/png", PICTURE);
+  const messages = alice.getByRole("list", { name: "Messages" });
+  await expect(messages).toContainText("tatil fotoğrafı.png");
+  await expect(messages).toContainText("Bob");
+  await alice.waitForTimeout(500);
+  expect(fetched).toEqual([]);
+
+  await messages.getByRole("button", { name: "Show" }).click();
+  const picture = messages.getByRole("img", { name: "tatil fotoğrafı.png" });
+  await expect.poll(() => picture.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([3, 2]);
+  const sealed = new Uint8Array(await (await alice.request.get(fetched[0]!)).body());
+  expect(sealed.length).toBe(PICTURE.length + 16);
+  expect(sealed.slice(0, 8)).not.toEqual(PICTURE.slice(0, 8));
+
+  const [saved] = await Promise.all([alice.waitForEvent("download"), messages.getByRole("button", { name: "Download" }).click()]);
+  expect(saved.suggestedFilename()).toBe("tatil fotoğrafı.png");
+  const chunks: number[] = [];
+  for await (const chunk of await saved.createReadStream()) chunks.push(...(chunk as Uint8Array));
+  expect(chunks).toEqual([...PICTURE]);
+  expect(fetched).toHaveLength(1);
+});
+
+test("what is no picture is not shown, whatever it is said to be", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  await openChat(alice, bob);
+  const code = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  await attach(bob, "drawing.svg", "image/svg+xml", code);
+  const messages = alice.getByRole("list", { name: "Messages" });
+  await expect(messages.getByRole("button", { name: "Download" })).toHaveCount(1);
+  await expect(messages.getByRole("button", { name: "Show" })).toHaveCount(0);
+  await attach(bob, "drawing.png", "image/png", code);
+  await messages.getByRole("button", { name: "Show" }).click();
+  await expect(messages).toContainText("This is not a picture");
+  await expect(messages.getByRole("img")).toHaveCount(0);
+});
+
+test("a file can be dropped, pasted or called off, and one too large is refused", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  await openChat(alice);
+  const messages = alice.getByRole("list", { name: "Messages" });
+  const give = (event: string, name: string) =>
+    alice.getByLabel("Message", { exact: true }).evaluate(
+      (field, { event, name }) => {
+        const files = new DataTransfer();
+        files.items.add(new File(["hello"], name, { type: "text/plain" }));
+        const how = { bubbles: true, cancelable: true };
+        field.dispatchEvent(
+          event === "paste"
+            ? new ClipboardEvent(event, { ...how, clipboardData: files })
+            : new DragEvent(event, { ...how, dataTransfer: files }),
+        );
+      },
+      { event, name },
+    );
+  await give("drop", "dropped.txt");
+  await expect(messages).toContainText("dropped.txt");
+  await give("paste", "pasted.txt");
+  await expect(messages).toContainText("pasted.txt");
+
+  await alice.route("**/files", (route) => (route.request().method() === "POST" ? undefined : route.continue()));
+  await give("drop", "slow.txt");
+  const sending = alice.getByRole("group", { name: "Sending slow.txt" });
+  await sending.getByRole("button", { name: "Cancel" }).click();
+  await expect(sending).toHaveCount(0);
+  await expect(messages).not.toContainText("slow.txt");
+
+  await attach(alice, "large.bin", "", new Uint8Array(1_000_001));
+  await expect(alice.getByText("large.bin was not sent")).toBeVisible();
+  await expect(alice.getByText("up to 1 MB")).toBeVisible();
+});
+
+test("a file that is gone says so, and a server that takes none has no button for it", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  await openChat(alice);
+  await attach(alice, "a.txt", "text/plain", new Uint8Array(3));
+  const messages = alice.getByRole("list", { name: "Messages" });
+  await alice.route("**/files/*", (route) => route.fulfill({ status: 404 }));
+  await messages.getByRole("button", { name: "Download" }).click();
+  await expect(messages).toContainText("This file is no longer there.");
+
+  const bob = await open(browser, "Bob", appUrl);
+  await bob.route("**/files", (route) => route.fulfill({ status: 502 }));
+  await bob.getByRole("button", { name: "Open the room" }).click();
+  await openChat(bob);
+  await expect(bob.getByLabel("Message", { exact: true })).toBeVisible();
+  await expect(bob.getByLabel("Attach a file")).toHaveCount(0);
+});

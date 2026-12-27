@@ -10,7 +10,7 @@
 
 	header {
 		# Only this page's own code runs, and it talks to nobody but this address.
-		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		Permissions-Policy "camera=(self), microphone=(self), display-capture=(self)"
 		Referrer-Policy no-referrer
 		X-Content-Type-Options nosniff
@@ -21,6 +21,10 @@
 		# It answers at its root only.
 		rewrite /
 		reverse_proxy blindrtc-server:8080
+	}
+
+	handle /files* {
+		reverse_proxy blindcall-files:8082
 	}
 
 	handle {

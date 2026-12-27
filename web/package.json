@@ -12,7 +12,7 @@
     "test:chrome": "playwright test --project=chrome"
   },
   "dependencies": {
-    "@blindrtc/sdk": "0.1.0",
+    "@blindrtc/sdk": "0.1.1",
     "@fontsource-variable/dm-sans": "6.0.0",
     "@jitsi/rnnoise-wasm": "0.2.1",
     "class-variance-authority": "0.7.1",

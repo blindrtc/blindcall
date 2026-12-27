@@ -1,22 +1,32 @@
-import { SendHorizonal } from "lucide-react";
+import { Paperclip, SendHorizonal } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 
-import type { Line } from "@/call/session";
+import type { Line, Sending } from "@/call/session";
 import { Button } from "@/components/button";
 import { cn } from "@/lib/utils";
+import { FileLine, SendingLine } from "@/screens/FileLine";
 
 const MAX_CHARACTERS = 4000;
 
-export function Chat({ lines, onSay }: { lines: readonly Line[]; onSay: (text: string) => void }) {
+interface Props {
+  lines: readonly Line[];
+  sending: readonly Sending[];
+  onSay: (text: string) => void;
+  /** Left out where files are not taken. */
+  onShare?: (files: FileList) => void;
+}
+
+export function Chat({ lines, sending, onSay, onShare }: Props) {
   const [text, setText] = useState("");
   const foot = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const ready = text.trim() !== "";
 
   // In braces: newer browsers return a promise, which React would call as a cleanup.
   useEffect(() => {
     foot.current?.scrollIntoView({ block: "end" });
-  }, [lines.length]);
+  }, [lines.length, sending.length]);
 
   const send = () => {
     if (!ready) return;
@@ -39,11 +49,14 @@ export function Chat({ lines, onSay }: { lines: readonly Line[]; onSay: (text: s
             return (
               <li key={line.id} className={cn("text-sm", goesOn ? "mt-1" : "mt-3 first:mt-0")}>
                 {goesOn ? null : <span className="font-medium">{line.own ? "You" : line.from}</span>}
-                <Text text={line.text} />
+                {line.file ? <FileLine file={line.file} /> : <Text text={line.text} />}
               </li>
             );
           })}
         </ol>
+        {sending.map((one) => (
+          <SendingLine key={one.id} {...one} />
+        ))}
         <div ref={foot} />
       </div>
       <form
@@ -64,6 +77,11 @@ export function Chat({ lines, onSay }: { lines: readonly Line[]; onSay: (text: s
           // 16 px on a phone, where Safari zooms in on anything smaller.
           className="block field-sizing-content max-h-40 min-h-10 w-full resize-none bg-transparent px-3 pt-2.5 text-base outline-none placeholder:text-muted-foreground md:text-sm"
           onChange={(event) => setText(event.target.value)}
+          onPaste={(event) => {
+            if (onShare === undefined || event.clipboardData.files.length === 0) return;
+            event.preventDefault();
+            onShare(event.clipboardData.files);
+          }}
           onKeyDown={(event) => {
             // Enter also ends a word in an input method, such as one for Japanese.
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -72,8 +90,29 @@ export function Chat({ lines, onSay }: { lines: readonly Line[]; onSay: (text: s
             }
           }}
         />
-        <div className="flex items-center justify-between gap-2 p-2 pl-3">
-          <span className="text-xs text-muted-foreground pointer-coarse:invisible">Shift + Enter for a new line</span>
+        <div className="flex items-center gap-2 p-2">
+          {onShare ? (
+            <>
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                aria-label="Attach a file"
+                onChange={(event) => {
+                  if (event.target.files) onShare(event.target.files);
+                  // So that the same one can be picked again.
+                  event.target.value = "";
+                }}
+              />
+              <Button type="button" size="icon" variant="ghost" aria-label="Attach" onClick={() => picker.current?.click()}>
+                <Paperclip />
+              </Button>
+            </>
+          ) : null}
+          <span className="flex-1 pl-1 text-xs text-muted-foreground pointer-coarse:invisible">
+            Shift + Enter for a new line
+          </span>
           <Button type="submit" size="icon" disabled={!ready} aria-label="Send">
             <SendHorizonal />
           </Button>

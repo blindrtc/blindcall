@@ -4,6 +4,7 @@
 import { Call, type FrameStats, type Member, type Mode, Room, type RoomEvent, type Slot } from "@blindrtc/sdk";
 
 import { capture, type Source } from "@/call/capture";
+import * as files from "@/call/files";
 import { play } from "@/call/sounds";
 
 /** Beside the page, unless told otherwise. */
@@ -27,6 +28,16 @@ export interface Line {
   from: string;
   own: boolean;
   text: string;
+  file?: files.SharedFile;
+}
+
+/** A file on its way to the others. */
+export interface Sending {
+  id: number;
+  name: string;
+  /** From 0 to 1. */
+  part: number;
+  cancel: () => void;
 }
 
 /** Replaced, never changed, so whoever watches can compare it. */
@@ -42,6 +53,9 @@ export interface View {
   since: number;
   knocks: readonly Knock[];
   chat: readonly Line[];
+  sending: readonly Sending[];
+  /** The most bytes a sealed file may have, unless this server takes none. */
+  fileLimit: number | undefined;
   /** What the others send, by `trackKey`. */
   tracks: ReadonlyMap<string, MediaStreamTrack>;
   /** What this member sends. */
@@ -63,6 +77,8 @@ export class Session {
     since: 0,
     knocks: [],
     chat: [],
+    sending: [],
+    fileLimit: undefined,
     tracks: new Map(),
     own: {},
     ended: undefined,
@@ -73,6 +89,7 @@ export class Session {
   private readonly sharing = new Set<number>();
   /** What the browser is being asked for. */
   private readonly asking = new Set<Source>();
+  private nextSending = 0;
   /** One at a time, so that the last device chosen is the one that stays. */
   private renewing = Promise.resolve();
 
@@ -101,6 +118,7 @@ export class Session {
       if (screen) this.sharing.add(leaf);
       else this.sharing.delete(leaf);
     });
+    void files.limit().then((fileLimit) => this.change({ fileLimit }));
     // Without a `hashchange`, which would load the page again.
     history.replaceState(null, "", `#${this.room.link}`);
   }
@@ -140,6 +158,33 @@ export class Session {
 
   leave(): void {
     this.room.leave();
+  }
+
+  /** Rejects if the file does not reach the others. Whoever calls it off knows. */
+  async share(file: File): Promise<void> {
+    const { fileLimit = 0 } = this.current;
+    if (files.sealedSize(file.size) > fileLimit) {
+      throw new Error(`Files can have up to ${Math.floor(fileLimit / 1_000_000)} MB here.`);
+    }
+    const id = this.nextSending++;
+    const name = files.fileName(file.name, file.type);
+    const off = new AbortController();
+    this.change({ sending: [...this.current.sending, { id, name, part: 0, cancel: () => off.abort() }] });
+    const progress = (part: number) =>
+      this.change({ sending: this.current.sending.map((one) => (one.id === id ? { ...one, part } : one)) });
+    try {
+      const key = files.newKey();
+      const sealed = await files.seal(file, key);
+      off.signal.throwIfAborted();
+      const at = await files.upload(sealed, this.room.id, progress, off.signal);
+      const shared = { id: at, key, name, type: file.type, size: file.size };
+      this.room.sendApp("file", files.write(shared));
+      this.addLine(this.current.me?.name ?? "", true, "", shared);
+    } catch (error) {
+      if (!off.signal.aborted) throw error;
+    } finally {
+      this.change({ sending: this.current.sending.filter((one) => one.id !== id) });
+    }
   }
 
   /** Throws on text longer than the room takes. */
@@ -242,8 +287,16 @@ export class Session {
         play("message");
         this.addLine(this.nameOf(event.leaf), false, event.text);
         break;
+      case "app": {
+        const file = event.app_type === "file" ? files.read(event.data) : undefined;
+        if (file === undefined) break;
+        play("message");
+        this.addLine(this.nameOf(event.leaf), false, "", file);
+        break;
+      }
       case "ended":
         for (const track of Object.values(this.current.own)) track?.stop();
+        for (const { cancel } of this.current.sending) cancel();
         this.call.close();
         if (this.current.me !== undefined) play("end");
         // There is no room at this link.
@@ -267,9 +320,9 @@ export class Session {
     return this.current.members.find((member) => member.leaf === leaf)?.name ?? "Someone who left";
   }
 
-  private addLine(from: string, own: boolean, text: string): void {
+  private addLine(from: string, own: boolean, text: string, file?: files.SharedFile): void {
     const { chat } = this.current;
-    this.change({ chat: [...chat, { id: chat.length, from, own, text }] });
+    this.change({ chat: [...chat, { id: chat.length, from, own, text, file }] });
   }
 
   private change(part: Partial<View>): void {

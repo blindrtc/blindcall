@@ -51,6 +51,12 @@ export function InCall({ session, view }: { session: Session; view: View }) {
     toast.error(title, { description });
   };
   const toggle = (source: Source) => void session.toggle(source).catch(report(source));
+  // Read at once: the list is empty as soon as the event is over.
+  const share = (files: FileList) => {
+    for (const file of [...files]) {
+      session.share(file).catch((error: Error) => toast.error(`${file.name} was not sent`, { description: error.message }));
+    }
+  };
   const playAll = () => {
     for (const video of document.querySelectorAll("video")) void video.play().catch(() => undefined);
     setSilenced(false);
@@ -141,7 +147,17 @@ export function InCall({ session, view }: { session: Session; view: View }) {
   );
 
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div
+      className="flex h-dvh overflow-hidden"
+      // Left to the browser, a file that is dropped would take the place of the call.
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault();
+        if (view.fileLimit === undefined || event.dataTransfer.files.length === 0) return;
+        setPanel("chat");
+        share(event.dataTransfer.files);
+      }}
+    >
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-3">
           <div className="flex min-w-0 items-center gap-2">
@@ -230,7 +246,12 @@ export function InCall({ session, view }: { session: Session; view: View }) {
               </Button>
             </div>
             {shown === "chat" ? (
-              <Chat lines={view.chat} onSay={(text) => session.say(text)} />
+              <Chat
+                lines={view.chat}
+                sending={view.sending}
+                onSay={(text) => session.say(text)}
+                onShare={view.fileLimit === undefined ? undefined : share}
+              />
             ) : (
               <People session={session} view={view} />
             )}
