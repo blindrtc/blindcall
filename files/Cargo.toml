@@ -1,0 +1,15 @@
+[package]
+name = "blindcall-files"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+axum = "0.8"
+futures-util = { version = "0.3", default-features = false }
+getrandom = "0.4"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }
+
+[profile.release]
+strip = true
