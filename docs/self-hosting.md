@@ -250,6 +250,8 @@ changes, run `docker compose restart blindrtc-server`.
 - **What people see of each other.** In a "Direct" room, each other's IP address.
 - **What `blindcall-files` sees.** How large each file is, when it came and for which
   room. Its name, its kind and its key go through the chat.
+- **What a file tells by itself.** JPEG photos lose their place, date and camera
+  before they are sent. Videos and other files go as they are.
 - **The containers.** None runs as root, and `blindcall` cannot change its own
   page. Leave the `127.0.0.1` in its `ports`: without it, the page is open to the
   internet without HTTPS.

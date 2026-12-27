@@ -20,7 +20,7 @@ anything people's safety depends on.**
   and can remove them or let others run it too.
 - **A safety code:** if everyone reads the same one, nobody sits in between.
 - **Files and pictures in the chat,** sealed in the browser. Nothing is fetched
-  before you ask for it.
+  before you ask for it, and a photo goes without where and when it was taken.
 - **No accounts,** and nothing to install for whoever joins.
 
 ## Run it on your own server

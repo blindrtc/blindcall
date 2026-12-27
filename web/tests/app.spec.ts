@@ -979,6 +979,8 @@ const PICTURE = Uint8Array.from(
   (character) => character.charCodeAt(0),
 );
 
+const give = (page: Page) => page.getByRole("button", { name: "Send", exact: true }).click();
+
 /** Gives someone's browser a file, as its own window for picking one would. */
 async function attach(page: Page, name: string, mimeType: string, bytes: Uint8Array): Promise<void> {
   // Node's own kind of bytes, for which this project has no types.
@@ -999,6 +1001,7 @@ test("a picture goes to the others sealed, and is fetched only by whoever asks f
     if (request.url().includes("/files/")) fetched.push(request.url());
   });
   await attach(bob, "tatil fotoğrafı.png", "image/png", PICTURE);
+  await give(bob);
   const messages = alice.getByRole("list", { name: "Messages" });
   await expect(messages).toContainText("tatil fotoğrafı.png");
   await expect(messages).toContainText("Bob");
@@ -1011,6 +1014,12 @@ test("a picture goes to the others sealed, and is fetched only by whoever asks f
   const sealed = new Uint8Array(await (await alice.request.get(fetched[0]!)).body());
   expect(sealed.length).toBe(PICTURE.length + 16);
   expect(sealed.slice(0, 8)).not.toEqual(PICTURE.slice(0, 8));
+
+  await messages.getByRole("button", { name: "Enlarge tatil fotoğrafı.png" }).click();
+  const large = alice.getByRole("dialog", { name: "tatil fotoğrafı.png" });
+  await expect(large.getByRole("img")).toBeVisible();
+  await alice.keyboard.press("Escape");
+  await expect(large).toHaveCount(0);
 
   const [saved] = await Promise.all([alice.waitForEvent("download"), messages.getByRole("button", { name: "Download" }).click()]);
   expect(saved.suggestedFilename()).toBe("tatil fotoğrafı.png");
@@ -1026,54 +1035,131 @@ test("what is no picture is not shown, whatever it is said to be", async ({ brow
   await openChat(alice, bob);
   const code = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
   await attach(bob, "drawing.svg", "image/svg+xml", code);
+  await give(bob);
   const messages = alice.getByRole("list", { name: "Messages" });
   await expect(messages.getByRole("button", { name: "Download" })).toHaveCount(1);
   await expect(messages.getByRole("button", { name: "Show" })).toHaveCount(0);
   await attach(bob, "drawing.png", "image/png", code);
+  await give(bob);
   await messages.getByRole("button", { name: "Show" }).click();
   await expect(messages).toContainText("This is not a picture");
   await expect(messages.getByRole("img")).toHaveCount(0);
 });
 
-test("a file can be dropped, pasted or called off, and one too large is refused", async ({ browser }) => {
+/** As if `name` were dropped on the page or pasted into the message. */
+function bring(page: Page, event: "drop" | "paste", name: string): Promise<void> {
+  return page.getByLabel("Message", { exact: true }).evaluate(
+    (field, { event, name }) => {
+      const files = new DataTransfer();
+      files.items.add(new File(["hello"], name, { type: "text/plain" }));
+      const how = { bubbles: true, cancelable: true };
+      field.dispatchEvent(
+        event === "paste"
+          ? new ClipboardEvent(event, { ...how, clipboardData: files })
+          : new DragEvent(event, { ...how, dataTransfer: files }),
+      );
+    },
+    { event, name },
+  );
+}
+
+test("files wait beside the message until it is sent, and can be taken back", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  await openChat(alice, bob);
+  const uploads: string[] = [];
+  bob.on("request", (request) => {
+    if (request.method() === "POST") uploads.push(request.url());
+  });
+  await bring(bob, "drop", "dropped.txt");
+  await bring(bob, "paste", "pasted.txt");
+  await attach(bob, "picked.png", "image/png", PICTURE);
+  const waiting = bob.getByRole("list", { name: "Attached" });
+  await expect(waiting.getByRole("listitem")).toHaveCount(3);
+  await waiting.getByRole("button", { name: "Take pasted.txt back" }).click();
+  await expect(waiting).not.toContainText("pasted.txt");
+  // Closing the chat keeps them.
+  await bob.getByRole("button", { name: "Close" }).click();
+  await openChat(bob);
+  await expect(waiting.getByRole("listitem")).toHaveCount(2);
+  expect(uploads).toEqual([]);
+
+  await bob.getByLabel("Message", { exact: true }).fill("here they are");
+  await bob.keyboard.press("Enter");
+  const messages = alice.getByRole("list", { name: "Messages" });
+  for (const words of ["here they are", "dropped.txt", "picked.png"]) await expect(messages).toContainText(words);
+  await expect(messages).not.toContainText("pasted.txt");
+  await expect(waiting).toHaveCount(0);
+  expect(uploads).toHaveLength(2);
+});
+
+test("files arrive in the order in which they were attached", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  await openChat(alice, bob);
+  await attach(bob, "first and large.bin", "", new Uint8Array(900_000));
+  await bring(bob, "drop", "second.txt");
+  await attach(bob, "third.png", "image/png", PICTURE);
+  await give(bob);
+  const lines = alice.getByRole("list", { name: "Messages" }).getByRole("listitem");
+  await expect(lines).toHaveCount(3);
+  await expect(lines).toContainText(["first and large.bin", "second.txt", "third.png"]);
+});
+
+test("a file on its way can be called off, and one too large is not taken", async ({ browser }) => {
   const alice = await openRoom(browser, "Alice", "Direct");
   await openChat(alice);
-  const messages = alice.getByRole("list", { name: "Messages" });
-  const give = (event: string, name: string) =>
-    alice.getByLabel("Message", { exact: true }).evaluate(
-      (field, { event, name }) => {
-        const files = new DataTransfer();
-        files.items.add(new File(["hello"], name, { type: "text/plain" }));
-        const how = { bubbles: true, cancelable: true };
-        field.dispatchEvent(
-          event === "paste"
-            ? new ClipboardEvent(event, { ...how, clipboardData: files })
-            : new DragEvent(event, { ...how, dataTransfer: files }),
-        );
-      },
-      { event, name },
-    );
-  await give("drop", "dropped.txt");
-  await expect(messages).toContainText("dropped.txt");
-  await give("paste", "pasted.txt");
-  await expect(messages).toContainText("pasted.txt");
+  await attach(alice, "large.bin", "", new Uint8Array(1_000_001));
+  await expect(alice.getByText("large.bin is too large")).toBeVisible();
+  await expect(alice.getByText("up to 1 MB")).toBeVisible();
+  await expect(alice.getByRole("list", { name: "Attached" })).toHaveCount(0);
 
   await alice.route("**/files", (route) => (route.request().method() === "POST" ? undefined : route.continue()));
-  await give("drop", "slow.txt");
+  await bring(alice, "drop", "slow.txt");
+  await give(alice);
   const sending = alice.getByRole("group", { name: "Sending slow.txt" });
   await sending.getByRole("button", { name: "Cancel" }).click();
   await expect(sending).toHaveCount(0);
-  await expect(messages).not.toContainText("slow.txt");
+  await expect(alice.getByRole("list", { name: "Messages" })).not.toContainText("slow.txt");
+});
 
-  await attach(alice, "large.bin", "", new Uint8Array(1_000_001));
-  await expect(alice.getByText("large.bin was not sent")).toBeVisible();
-  await expect(alice.getByText("up to 1 MB")).toBeVisible();
+test("a photo arrives upright and without where it was taken", async ({ browser }) => {
+  const alice = await openRoom(browser, "Alice", "Direct");
+  const bob = await letIn(browser, alice, "Bob");
+  await openChat(alice, bob);
+  const photo = await bob.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 40, height: 20 });
+    canvas.getContext("2d")!.fillRect(0, 0, 9, 9);
+    const jpeg = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!), "image/jpeg"));
+    const bytes = [...new Uint8Array(await jpeg.arrayBuffer())];
+    const place = [..."GPS 41.0082"].map((character) => character.charCodeAt(0));
+    const about = [69, 120, 105, 102, 0, 0, 77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, ...place];
+    return [...bytes.slice(0, 2), 0xff, 0xe1, 0, about.length + 2, ...about, ...bytes.slice(2)];
+  });
+  await attach(bob, "photo.jpg", "image/jpeg", Uint8Array.from(photo));
+  await give(bob);
+  const messages = alice.getByRole("list", { name: "Messages" });
+  await messages.getByRole("button", { name: "Show" }).click();
+  const picture = messages.getByRole("img", { name: "photo.jpg" });
+  await expect.poll(() => picture.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([20, 40]);
+  const came = await picture.evaluate(async (image: HTMLImageElement) => {
+    const response = await new Promise<string>((resolve) => {
+      const request = new XMLHttpRequest();
+      request.open("GET", image.src);
+      request.overrideMimeType("text/plain; charset=x-user-defined");
+      request.onloadend = () => resolve(request.responseText);
+      request.send();
+    });
+    return response;
+  });
+  expect(came).not.toContain("GPS");
 });
 
 test("a file that is gone says so, and a server that takes none has no button for it", async ({ browser }) => {
   const alice = await openRoom(browser, "Alice", "Direct");
   await openChat(alice);
   await attach(alice, "a.txt", "text/plain", new Uint8Array(3));
+  await give(alice);
   const messages = alice.getByRole("list", { name: "Messages" });
   await alice.route("**/files/*", (route) => route.fulfill({ status: 404 }));
   await messages.getByRole("button", { name: "Download" }).click();

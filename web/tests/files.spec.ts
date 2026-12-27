@@ -3,6 +3,7 @@
 import { expect, test } from "@playwright/test";
 
 import { fileName, newKey, open, read, seal, sealedSize } from "../src/call/files";
+import { withoutDetails } from "../src/call/photo";
 
 const MIB = 1 << 20;
 
@@ -72,4 +73,67 @@ test("a message about a file is read only if it leads to one", () => {
   }
   expect(read(new TextEncoder().encode("not JSON"))).toBeUndefined();
   expect(read(new TextEncoder().encode("null"))).toBeUndefined();
+});
+
+const text = (words: string) => [...new TextEncoder().encode(words)];
+/** One part of a JPEG: its marker, its length and what it holds. */
+const part = (marker: number, holds: number[]) => [0xff, marker, (holds.length + 2) >> 8, (holds.length + 2) & 255, ...holds];
+/** What a phone writes about a photo, in either byte order: how it was held, and where. */
+const details = (turned: number, order: "II" | "MM") => {
+  const number = (value: number, size: number) => {
+    const bytes = Array.from({ length: size }, (_, at) => (value >> (8 * at)) & 255);
+    return order === "II" ? bytes : bytes.reverse();
+  };
+  const entry = (tag: number, value: number[]) => [...number(tag, 2), ...number(3, 2), ...number(1, 4), ...value];
+  return part(0xe1, [
+    ...text("Exif\0\0"),
+    ...text(order),
+    ...number(42, 2),
+    ...number(8, 4),
+    ...number(2, 2),
+    ...entry(0x0100, [...number(40, 2), 0, 0]),
+    ...entry(0x0112, [...number(turned, 2), 0, 0]),
+    ...text("GPS 41.0082 N 28.9784 E"),
+  ]);
+};
+const JFIF = part(0xe0, text("JFIF\0"));
+const COLOURS = part(0xe2, text("ICC_PROFILE\0 colours"));
+const PICTURE = [
+  ...part(0xdb, [1, 2, 3]),
+  ...part(0xda, [4, 5]),
+  // A 0xff in the picture itself is followed by 0, or by a mark to start again.
+  ...[9, 0xff, 0, 0xe1, 9, 0xff, 0xd3, 9],
+  ...part(0xc4, [6]),
+  ...part(0xda, [7]),
+  ...[8, 8, 0xff, 0xd9],
+];
+
+for (const order of ["II", "MM"] as const) {
+  test(`a photo keeps its picture, its colours and how it was held, and loses the rest: ${order}`, async () => {
+    const taken = [
+      ...[0xff, 0xd8],
+      ...JFIF,
+      ...details(6, order),
+      ...part(0xe1, text("http://ns.adobe.com/xap/1.0/\0 place")),
+      ...COLOURS,
+      ...part(0xe2, text("MPF\0 a second picture")),
+      ...part(0xed, text("Photoshop 3.0\0 city")),
+      ...part(0xfe, text("a remark")),
+      ...PICTURE,
+      ...text("a film with its own place"),
+    ];
+    const kept = [...new Uint8Array(await (await withoutDetails(new Blob([new Uint8Array(taken)]))).arrayBuffer())];
+    const held = part(0xe1, [...text("Exif\0\0MM"), 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]);
+    expect(kept).toEqual([0xff, 0xd8, ...JFIF, ...held, ...COLOURS, ...PICTURE]);
+  });
+}
+
+test("what is no JPEG stays as it is, and one that cannot be read is not sent", async () => {
+  const other = new Blob(["GPS in a text"]);
+  expect(await withoutDetails(other)).toBe(other);
+  const plain = new Uint8Array([0xff, 0xd8, ...JFIF, ...PICTURE]);
+  expect(new Uint8Array(await (await withoutDetails(new Blob([plain]))).arrayBuffer())).toEqual(plain);
+  for (const broken of [[0xff, 0xd8, 1, 2], [0xff, 0xd8, ...details(6, "MM")], [0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff, 1]]) {
+    await expect(withoutDetails(new Blob([new Uint8Array(broken)]))).rejects.toThrow("zip");
+  }
 });

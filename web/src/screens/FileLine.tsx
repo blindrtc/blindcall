@@ -1,9 +1,10 @@
 import { Download, Eye, File as FileIcon, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { download, PICTURES, type SharedFile } from "@/call/files";
+import { download, fileName, PICTURES, type SharedFile } from "@/call/files";
 import type { Sending } from "@/call/session";
 import { Button } from "@/components/button";
+import { Dialog } from "@/components/dialog";
 
 /** One that someone shared. Nothing is fetched before a click asks for it. */
 export function FileLine({ file }: { file: SharedFile }) {
@@ -11,6 +12,7 @@ export function FileLine({ file }: { file: SharedFile }) {
   const [problem, setProblem] = useState("");
   const [opened, setOpened] = useState<Blob>();
   const [picture, setPicture] = useState("");
+  const [large, setLarge] = useState(false);
 
   useEffect(() => () => URL.revokeObjectURL(picture), [picture]);
 
@@ -46,16 +48,27 @@ export function FileLine({ file }: { file: SharedFile }) {
         </p>
       )}
       {picture === "" ? null : (
-        <img
-          src={picture}
-          alt={file.name}
-          className="mt-2 max-h-80 w-full rounded-md object-contain"
-          onError={() => {
-            setPicture("");
-            setProblem("This is not a picture.");
-          }}
-        />
+        <button type="button" aria-label={`Enlarge ${file.name}`} className="mt-2 block w-full" onClick={() => setLarge(true)}>
+          <img
+            src={picture}
+            alt={file.name}
+            className="max-h-80 w-full rounded-md object-contain"
+            onError={() => {
+              setPicture("");
+              setProblem("This is not a picture.");
+            }}
+          />
+        </button>
       )}
+      {large ? (
+        <Dialog title={file.name} className="w-fit max-w-[calc(100vw-2rem)]" onClose={() => setLarge(false)}>
+          <img
+            src={picture}
+            alt={file.name}
+            className="max-h-[calc(100dvh-5rem)] min-w-48 max-w-full object-contain"
+          />
+        </Dialog>
+      ) : null}
       <div className="mt-2 flex gap-1.5">
         {file.type in PICTURES && picture === "" ? (
           <Button size="sm" variant="secondary" disabled={part !== undefined} onClick={() => get(show)}>
@@ -69,6 +82,31 @@ export function FileLine({ file }: { file: SharedFile }) {
         </Button>
       </div>
     </div>
+  );
+}
+
+/** One that waits for the message to be sent. */
+export function AttachedLine({ file, onDetach }: { file: File; onDetach: () => void }) {
+  const name = fileName(file.name, file.type);
+  const [picture, setPicture] = useState("");
+
+  useEffect(() => {
+    if (!(file.type in PICTURES)) return;
+    const url = URL.createObjectURL(file);
+    setPicture(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  return (
+    <li className="flex items-center gap-2 rounded-lg border bg-background p-1.5 pl-2 text-sm">
+      {picture === "" ? null : (
+        <img src={picture} alt="" className="size-8 shrink-0 rounded object-cover" onError={() => setPicture("")} />
+      )}
+      <Name name={name} about={sizeOf(file.size)} />
+      <Button type="button" size="icon-sm" variant="ghost" aria-label={`Take ${name} back`} onClick={onDetach}>
+        <X />
+      </Button>
+    </li>
   );
 }
 

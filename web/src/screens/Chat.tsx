@@ -4,24 +4,28 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { Line, Sending } from "@/call/session";
 import { Button } from "@/components/button";
 import { cn } from "@/lib/utils";
-import { FileLine, SendingLine } from "@/screens/FileLine";
+import { AttachedLine, FileLine, SendingLine } from "@/screens/FileLine";
 
 const MAX_CHARACTERS = 4000;
 
 interface Props {
   lines: readonly Line[];
   sending: readonly Sending[];
-  onSay: (text: string) => void;
+  /** What goes with the next message. */
+  attached: readonly File[];
+  /** `text` may be empty if something is attached. */
+  onSend: (text: string) => void;
   /** Left out where files are not taken. */
-  onShare?: (files: FileList) => void;
+  onAttach?: (files: FileList) => void;
+  onDetach: (file: File) => void;
 }
 
-export function Chat({ lines, sending, onSay, onShare }: Props) {
+export function Chat({ lines, sending, attached, onSend, onAttach, onDetach }: Props) {
   const [text, setText] = useState("");
   const foot = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const ready = text.trim() !== "";
+  const ready = text.trim() !== "" || attached.length > 0;
 
   // In braces: newer browsers return a promise, which React would call as a cleanup.
   useEffect(() => {
@@ -30,7 +34,7 @@ export function Chat({ lines, sending, onSay, onShare }: Props) {
 
   const send = () => {
     if (!ready) return;
-    onSay(text.trim());
+    onSend(text.trim());
     setText("");
   };
 
@@ -67,6 +71,13 @@ export function Chat({ lines, sending, onSay, onShare }: Props) {
           send();
         }}
       >
+        {attached.length === 0 ? null : (
+          <ul aria-label="Attached" className="max-h-48 space-y-1.5 overflow-y-auto p-2 pb-0">
+            {attached.map((file, index) => (
+              <AttachedLine key={index} file={file} onDetach={() => onDetach(file)} />
+            ))}
+          </ul>
+        )}
         <textarea
           ref={field}
           rows={1}
@@ -78,9 +89,9 @@ export function Chat({ lines, sending, onSay, onShare }: Props) {
           className="block field-sizing-content max-h-40 min-h-10 w-full resize-none bg-transparent px-3 pt-2.5 text-base outline-none placeholder:text-muted-foreground md:text-sm"
           onChange={(event) => setText(event.target.value)}
           onPaste={(event) => {
-            if (onShare === undefined || event.clipboardData.files.length === 0) return;
+            if (onAttach === undefined || event.clipboardData.files.length === 0) return;
             event.preventDefault();
-            onShare(event.clipboardData.files);
+            onAttach(event.clipboardData.files);
           }}
           onKeyDown={(event) => {
             // Enter also ends a word in an input method, such as one for Japanese.
@@ -91,7 +102,7 @@ export function Chat({ lines, sending, onSay, onShare }: Props) {
           }}
         />
         <div className="flex items-center gap-2 p-2">
-          {onShare ? (
+          {onAttach ? (
             <>
               <input
                 ref={picker}
@@ -100,7 +111,7 @@ export function Chat({ lines, sending, onSay, onShare }: Props) {
                 hidden
                 aria-label="Attach a file"
                 onChange={(event) => {
-                  if (event.target.files) onShare(event.target.files);
+                  if (event.target.files) onAttach(event.target.files);
                   // So that the same one can be picked again.
                   event.target.value = "";
                 }}

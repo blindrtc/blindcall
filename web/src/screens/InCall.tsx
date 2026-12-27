@@ -3,6 +3,7 @@ import { type ReactElement, useCallback, useEffect, useRef, useState } from "rea
 import { toast } from "sonner";
 
 import { canShareScreen, problemOf, type Source } from "@/call/capture";
+import { sealedSize } from "@/call/files";
 import { type Session, trackKey, type View } from "@/call/session";
 import { useSpeaking } from "@/call/useSpeaking";
 import { Button } from "@/components/button";
@@ -31,6 +32,7 @@ export function InCall({ session, view }: { session: Session; view: View }) {
   /** By fingerprint, so that whoever reloads is as loud as before. */
   const [volumes, setVolumes] = useState<Record<string, Volume>>({});
   const [read, setRead] = useState(0);
+  const [attached, setAttached] = useState<readonly File[]>([]);
   const unread = view.chat.length - read;
   const onSilenced = useCallback(() => setSilenced(true), []);
 
@@ -51,11 +53,22 @@ export function InCall({ session, view }: { session: Session; view: View }) {
     toast.error(title, { description });
   };
   const toggle = (source: Source) => void session.toggle(source).catch(report(source));
-  // Read at once: the list is empty as soon as the event is over.
-  const share = (files: FileList) => {
-    for (const file of [...files]) {
+  const attach = (files: FileList) => {
+    const { fileLimit = 0 } = view;
+    const fits = (file: File) => sealedSize(file.size) <= fileLimit;
+    const all = [...files];
+    for (const file of all.filter((file) => !fits(file))) {
+      const description = `Files can have up to ${Math.floor(fileLimit / 1_000_000)} MB here.`;
+      toast.error(`${file.name} is too large`, { description });
+    }
+    setAttached((before) => [...before, ...all.filter(fits)]);
+  };
+  const send = (text: string) => {
+    if (text !== "") session.say(text);
+    for (const file of attached) {
       session.share(file).catch((error: Error) => toast.error(`${file.name} was not sent`, { description: error.message }));
     }
+    setAttached([]);
   };
   const playAll = () => {
     for (const video of document.querySelectorAll("video")) void video.play().catch(() => undefined);
@@ -155,7 +168,7 @@ export function InCall({ session, view }: { session: Session; view: View }) {
         event.preventDefault();
         if (view.fileLimit === undefined || event.dataTransfer.files.length === 0) return;
         setPanel("chat");
-        share(event.dataTransfer.files);
+        attach(event.dataTransfer.files);
       }}
     >
       <div className="flex min-w-0 flex-1 flex-col">
@@ -249,8 +262,10 @@ export function InCall({ session, view }: { session: Session; view: View }) {
               <Chat
                 lines={view.chat}
                 sending={view.sending}
-                onSay={(text) => session.say(text)}
-                onShare={view.fileLimit === undefined ? undefined : share}
+                attached={attached}
+                onSend={send}
+                onAttach={view.fileLimit === undefined ? undefined : attach}
+                onDetach={(file) => setAttached((before) => before.filter((other) => other !== file))}
               />
             ) : (
               <People session={session} view={view} />

@@ -5,6 +5,7 @@ import { Call, type FrameStats, type Member, type Mode, Room, type RoomEvent, ty
 
 import { capture, type Source } from "@/call/capture";
 import * as files from "@/call/files";
+import { withoutDetails } from "@/call/photo";
 import { play } from "@/call/sounds";
 
 /** Beside the page, unless told otherwise. */
@@ -90,6 +91,7 @@ export class Session {
   /** What the browser is being asked for. */
   private readonly asking = new Set<Source>();
   private nextSending = 0;
+  private sharingFiles: Promise<void> = Promise.resolve();
   /** One at a time, so that the last device chosen is the one that stays. */
   private renewing = Promise.resolve();
 
@@ -161,30 +163,38 @@ export class Session {
   }
 
   /** Rejects if the file does not reach the others. Whoever calls it off knows. */
-  async share(file: File): Promise<void> {
-    const { fileLimit = 0 } = this.current;
-    if (files.sealedSize(file.size) > fileLimit) {
-      throw new Error(`Files can have up to ${Math.floor(fileLimit / 1_000_000)} MB here.`);
-    }
+  share(file: File): Promise<void> {
     const id = this.nextSending++;
     const name = files.fileName(file.name, file.type);
     const off = new AbortController();
-    this.change({ sending: [...this.current.sending, { id, name, part: 0, cancel: () => off.abort() }] });
+    const over = () => this.change({ sending: this.current.sending.filter((one) => one.id !== id) });
+    const cancel = () => {
+      off.abort();
+      over();
+    };
+    this.change({ sending: [...this.current.sending, { id, name, part: 0, cancel }] });
     const progress = (part: number) =>
       this.change({ sending: this.current.sending.map((one) => (one.id === id ? { ...one, part } : one)) });
-    try {
-      const key = files.newKey();
-      const sealed = await files.seal(file, key);
-      off.signal.throwIfAborted();
-      const at = await files.upload(sealed, this.room.id, progress, off.signal);
-      const shared = { id: at, key, name, type: file.type, size: file.size };
-      this.room.sendApp("file", files.write(shared));
-      this.addLine(this.current.me?.name ?? "", true, "", shared);
-    } catch (error) {
-      if (!off.signal.aborted) throw error;
-    } finally {
-      this.change({ sending: this.current.sending.filter((one) => one.id !== id) });
-    }
+    // One after another, so that they arrive in this order.
+    const shared = this.sharingFiles.then(async () => {
+      try {
+        off.signal.throwIfAborted();
+        const key = files.newKey();
+        const bare = await withoutDetails(file);
+        const sealed = await files.seal(bare, key);
+        off.signal.throwIfAborted();
+        const at = await files.upload(sealed, this.room.id, progress, off.signal);
+        const told = { id: at, key, name, type: file.type, size: bare.size };
+        this.room.sendApp("file", files.write(told));
+        this.addLine(this.current.me?.name ?? "", true, "", told);
+      } catch (error) {
+        if (!off.signal.aborted) throw error;
+      } finally {
+        over();
+      }
+    });
+    this.sharingFiles = shared.catch(() => undefined);
+    return shared;
   }
 
   /** Throws on text longer than the room takes. */
