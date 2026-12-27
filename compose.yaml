@@ -1,11 +1,17 @@
 services:
   blindcall:
-    image: ghcr.io/blindrtc/blindcall:0.1.5
+    image: ghcr.io/blindrtc/blindcall:0.2.0
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]
 
+  blindcall-files:
+    image: ghcr.io/blindrtc/blindcall-files:0.2.0
+    restart: unless-stopped
+    environment:
+      FILES_SERVER: blindrtc-server:8080
+
   blindrtc-server:
-    image: ghcr.io/blindrtc/blindrtc-server:0.1.0
+    image: ghcr.io/blindrtc/blindrtc-server:0.1.1
     restart: unless-stopped
     environment:
       BLINDRTC_MEDIA_ADDRESS: ${MEDIA_HOST:?set it in .env}:8081
